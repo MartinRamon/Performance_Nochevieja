@@ -77,6 +77,16 @@ create table if not exists public.cards (
   primary key (event_id, number)
 );
 
+-- ---------- Permisos de tabla ----------
+-- Desde el 30/05/2026 Supabase no concede permisos automáticos sobre las tablas
+-- nuevas de "public" (changelog 45329). Se conceden explícitamente al rol
+-- "authenticated"; las reglas RLS de abajo limitan el acceso real a los
+-- administradores. "anon" no recibe permisos de tabla: el acceso público
+-- pasa únicamente por las funciones de más abajo. "admins" no se expone.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.events, public.categories, public.items, public.cards to authenticated;
+revoke all on public.admins from anon, authenticated;
+
 -- ---------- RLS: acceso directo solo para administradores ----------
 alter table public.events enable row level security;
 alter table public.categories enable row level security;
