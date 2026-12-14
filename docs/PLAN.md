@@ -2,6 +2,37 @@
 
 Fecha del documento: 14/12/2026. Evento objetivo: 31/12/2026 (17 días).
 
+## 0. Decisiones tomadas (14/12/2026)
+
+| Decisión | Resolución |
+|---|---|
+| D1 Modalidad | Presencial: una pantalla grande + jugadores en la sala |
+| D2 Reproducción | Solo en la pantalla anfitrión |
+| D3 Representación | **El cartón muestra categorías**; la miniatura y el título corto se usan en las bolas |
+| D4 Mecánica | Adivinanza: se reproduce el elemento sin título ni categoría y después se revela |
+| D5 Formato | Estilo español: 3×5 (15 categorías), premios línea y bingo |
+| D6 Soporte | Impreso y digital, con el mismo número de cartón |
+| D7 Marcado | Manual; verificación por número en la pantalla anfitrión |
+| D8, D11–D13 | Según recomendación |
+| D9 Sorteo | Mixto: avance automático con pausa, salto y repetición |
+| D10 Infraestructura | GitHub Pages + Supabase |
+| D14 Frontend | Vite + Svelte 5 + TypeScript (recomendación, sin objeción) |
+| D15 Estética | Festiva con animaciones (bombo, cuenta atrás, revelado, confeti); tema centralizado en `src/theme.css` para personalizarlo |
+
+### Consecuencia de D3: modelo por categorías
+
+Cada bola es un elemento concreto; al revelarse, se marca **su categoría**. Una categoría puede tener varios elementos: la segunda vez que sale no marca nada nuevo. Simulación (cartón 3×5 con 15 categorías distintas, 20 jugadores, 3.000 partidas por fila):
+
+| Categorías | Elementos/categoría | Bolas | 1ª línea | P(empate línea) | Bingo | P(empate bingo) |
+|---|---|---|---|---|---|---|
+| 15 | 1–3 | 30 | 9,6 | 33,7 % | 26,4 | **100 %** (todos los cartones iguales) |
+| 20 | 1–3 | 40 | 11,9 | 25,9 % | 29,3 (73 %) | 50,9 % |
+| 30 | 1–3 | 60 | 16,7 | 17,8 % | 40,7 (68 %) | 32,0 % |
+| 40 | 1–3 | 80 | 21,4 | 13,9 % | 52,8 (66 %) | 23,2 % |
+| 30 | 2–4 | 90 | 17,0 | 17,5 % | 44,6 (50 %) | 33,0 % |
+
+Conclusiones aplicadas: mínimo técnico 15 categorías con contenido aprobado, aviso por debajo de 30; los empates dependen del número de categorías, no de elementos; con más elementos por categoría el bingo llega antes en proporción, pero la partida es más larga.
+
 ## 1. Objetivo
 
 Aplicación web en la que uno o varios usuarios suben elementos (vídeo, imagen, audio o texto). La aplicación:

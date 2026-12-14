@@ -1,0 +1,29 @@
+/* =========================================================
+   TEMA — modificar aquí colores, tipografías y efectos.
+   Todos los componentes usan estas variables.
+   ========================================================= */
+:root {
+  --bg-1: #0a0520;
+  --bg-2: #24093f;
+  --bg-3: #3d0f4f;
+  --surface: rgba(255, 255, 255, 0.07);
+  --surface-strong: rgba(255, 255, 255, 0.13);
+  --border: rgba(255, 255, 255, 0.16);
+  --text: #fff8ea;
+  --text-dim: #cbbfe0;
+  --gold: #f7c948;
+  --gold-2: #ffe08a;
+  --gold-3: #b8860b;
+  --pink: #ff4fa3;
+  --cyan: #3be8ff;
+  --green: #3ddc84;
+  --red: #ff5c6c;
+  --font-display: 'Bungee', 'Fredoka Variable', system-ui, sans-serif;
+  --font-body: 'Fredoka Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --radius: 18px;
+  --shadow-glow: 0 0 24px rgba(247, 201, 72, 0.45);
+  /* bola del bombo */
+  --ball-1: #fff6d5;
+  --ball-2: #f7c948;
+  --ball-3: #a8740b;
+}
