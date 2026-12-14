@@ -1,0 +1,159 @@
+<script lang="ts">
+  import { backend } from '../lib/backend';
+  import { href, navigate } from '../lib/router.svelte';
+  import type { BingoEvent, Category, Item } from '../lib/types';
+  import Config from './admin/Config.svelte';
+  import Categories from './admin/Categories.svelte';
+  import Moderation from './admin/Moderation.svelte';
+  import Cards from './admin/Cards.svelte';
+  import Game from './admin/Game.svelte';
+
+  let { slug, tab }: { slug: string | null; tab: string } = $props();
+
+  let session = $state<{ email: string } | null | undefined>(undefined);
+  let email = $state('');
+  let password = $state('');
+  let error = $state('');
+  let events = $state<BingoEvent[]>([]);
+  let newName = $state('');
+  let newSlug = $state('');
+  let event = $state<BingoEvent | null>(null);
+  let categories = $state<Category[]>([]);
+  let items = $state<Item[]>([]);
+
+  const tabs = [
+    ['config', 'Configuración'], ['categorias', 'Categorías'], ['moderacion', 'Moderación'],
+    ['cartones', 'Cartones'], ['partida', 'Partida'],
+  ] as const;
+
+  backend.adminSession().then((s) => (session = s));
+
+  async function signIn(e: Event) {
+    e.preventDefault();
+    error = '';
+    try {
+      await backend.adminSignIn(email, password);
+      session = await backend.adminSession();
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
+  async function loadEvents() {
+    try { events = await backend.listEvents(); } catch (err) { error = (err as Error).message; }
+  }
+
+  async function reload() {
+    if (!slug) return;
+    error = '';
+    try {
+      event = await backend.getEvent(slug);
+      [categories, items] = await Promise.all([backend.listCategories(event.id), backend.listItems(event.id)]);
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
+  $effect(() => {
+    if (!session) return;
+    void tab; // recargar también al cambiar de pestaña (datos frescos de los invitados)
+    if (slug) reload();
+    else { event = null; loadEvents(); }
+  });
+
+  function slugify(s: string) {
+    return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  }
+
+  async function create(e: Event) {
+    e.preventDefault();
+    error = '';
+    try {
+      const ev = await backend.createEvent(newName.trim(), newSlug || slugify(newName));
+      navigate(href(['admin', ev.slug, 'categorias']));
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
+  const pending = $derived(items.filter((i) => i.status === 'pending').length);
+</script>
+
+<main class="container">
+  {#if session === undefined}
+    <p>Cargando…</p>
+  {:else if !session}
+    <form class="card-panel narrow login" onsubmit={signIn}>
+      <h1>Organizador</h1>
+      <label for="em">Correo</label><input id="em" type="email" bind:value={email} autocomplete="username" required />
+      <label for="pw">Contraseña</label><input id="pw" type="password" bind:value={password} autocomplete="current-password" required />
+      {#if error}<p class="error">{error}</p>{/if}
+      <div class="row" style="margin-top:1rem"><button type="submit">Entrar</button></div>
+    </form>
+  {:else if !slug}
+    <div class="row top"><h1 class="grow">Mis eventos</h1>
+      {#if backend.mode === 'supabase'}<button class="secondary small" onclick={async () => { await backend.adminSignOut(); session = null; }}>Salir</button>{/if}
+    </div>
+    {#if error}<p class="error">{error}</p>{/if}
+    <div class="events">
+      {#each events as ev (ev.id)}
+        <a class="card-panel ev" href={href(['admin', ev.slug, 'config'])}>
+          <strong>{ev.name}</strong><span class="hint">/{ev.slug}</span>
+          <span class="chip">{ev.frozen ? 'Cartones generados' : ev.uploads_open ? 'Recogiendo contenido' : 'Recogida cerrada'}</span>
+        </a>
+      {:else}
+        <p class="hint">Todavía no hay eventos.</p>
+      {/each}
+    </div>
+    <form class="card-panel narrow" onsubmit={create}>
+      <h3>Nuevo evento</h3>
+      <label for="nn">Nombre</label>
+      <input id="nn" bind:value={newName} oninput={() => (newSlug = slugify(newName))} maxlength="80" required />
+      <label for="ns">Identificador (en los enlaces)</label>
+      <input id="ns" bind:value={newSlug} pattern={'[a-z0-9\\-]{3,40}'} required />
+      <div class="row" style="margin-top:1rem"><button type="submit">Crear</button></div>
+    </form>
+  {:else if event}
+    <div class="row top">
+      <a href={href(['admin'])} class="back">← Eventos</a>
+      <h1 class="grow">{event.name}</h1>
+    </div>
+    <nav class="tabs">
+      {#each tabs as [id, label] (id)}
+        <a href={href(['admin', event.slug, id])} class:active={tab === id}>
+          {label}{#if id === 'moderacion' && pending}<span class="badge">{pending}</span>{/if}
+        </a>
+      {/each}
+    </nav>
+    {#if error}<p class="error">{error}</p>{/if}
+    {#if tab === 'categorias'}
+      <Categories {event} {categories} {items} {reload} />
+    {:else if tab === 'moderacion'}
+      <Moderation {event} {categories} {items} {reload} />
+    {:else if tab === 'cartones'}
+      <Cards {event} {categories} {items} {reload} />
+    {:else if tab === 'partida'}
+      <Game {event} {items} />
+    {:else}
+      <Config {event} {reload} />
+    {/if}
+  {:else if error}
+    <p class="error">{error}</p>
+  {:else}
+    <p>Cargando…</p>
+  {/if}
+</main>
+
+<style>
+  .login { margin: 3rem auto; }
+  .top { margin-bottom: 1rem; }
+  .top h1 { margin: 0; }
+  .back { text-decoration: none; }
+  .events { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+  .ev { display: grid; gap: .3rem; text-decoration: none; color: var(--text); }
+  .ev:hover { border-color: var(--gold); }
+  .tabs { display: flex; gap: .3rem; flex-wrap: wrap; margin-bottom: 1.2rem; border-bottom: 1px solid var(--border); }
+  .tabs a { padding: .6rem 1rem; text-decoration: none; color: var(--text-dim); border-bottom: 3px solid transparent; font-weight: 600; }
+  .tabs a.active { color: var(--gold); border-color: var(--gold); }
+  .badge { background: var(--pink); color: #fff; border-radius: 999px; padding: 0 .5em; margin-left: .4em; font-size: .8em; }
+</style>
