@@ -96,7 +96,8 @@ function waitEvent(el: HTMLMediaElement, ok: string, timeoutMs = 15000): Promise
   });
 }
 
-/** Duración en segundos; lanza error si el navegador no puede decodificarlo. */
+/** Duración en segundos; lanza error si el navegador no puede decodificarlo
+ * (en vídeo, también si sólo puede decodificar el audio). */
 export async function probeDuration(url: string, kind: 'video' | 'audio'): Promise<number> {
   const el = document.createElement(kind);
   el.preload = 'metadata';
@@ -104,6 +105,13 @@ export async function probeDuration(url: string, kind: 'video' | 'audio'): Promi
   const p = waitEvent(el, 'loadedmetadata');
   el.src = url;
   await p;
+  // Con un códec de vídeo no soportado (p. ej. HEVC en Chromium sin decodificador) el navegador
+  // sigue cargando la pista de audio sin disparar 'error': sólo se detecta por videoWidth === 0.
+  if (kind === 'video' && (el as HTMLVideoElement).videoWidth === 0) {
+    el.removeAttribute('src');
+    el.load();
+    throw new Error('El navegador no puede decodificar la imagen de este vídeo');
+  }
   let d = el.duration;
   if (!Number.isFinite(d)) {
     // Algunos WebM sin duración en cabecera: forzar cálculo.

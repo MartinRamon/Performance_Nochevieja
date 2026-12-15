@@ -9,3 +9,21 @@ ffmpeg -y -f lavfi -i "testsrc=duration=5:size=640x360:rate=25" -f lavfi -i "sin
 ```
 
 Después, desde la raíz: `npm run build && npm run e2e`. Las capturas y el PDF quedan en `e2e/out/`.
+
+## Vídeos HEVC (H.265)
+
+`e2e/hevc.cjs` comprueba el comportamiento con vídeos HEVC en un navegador que **no** los decodifica (el Chromium sin decodificador por hardware de este entorno): aviso en la subida sin ofrecer recorte, marca «No reproducible aquí» en moderación, exclusión de la aprobación masiva y plan B en el bombo (miniatura/título). Medios adicionales:
+
+```bash
+cd e2e/media
+ffmpeg -y -f lavfi -i "testsrc2=duration=8:size=1280x720:rate=30" -f lavfi -i "sine=frequency=660:duration=8" -c:v libx265 -tag:v hvc1 -pix_fmt yuv420p -c:a aac -shortest hevc_iphone.mov
+ffmpeg -y -f lavfi -i "testsrc2=duration=8:size=1280x720:rate=30" -f lavfi -i "sine=frequency=660:duration=8" -c:v libx265 -tag:v hvc1 -pix_fmt yuv420p -c:a aac -shortest hevc.mp4
+```
+
+Se ejecuta contra una compilación en modo demo (sin variables de Supabase):
+
+```bash
+VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && node e2e/hevc.cjs
+```
+
+Nota: si el navegador no decodifica el vídeo pero sí el audio (caso HEVC con AAC), no se dispara `error`; los eventos de carga llegan con normalidad y solo `videoWidth === 0` delata el problema.
