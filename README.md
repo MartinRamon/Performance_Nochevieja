@@ -9,6 +9,7 @@ Aplicación web para jugar al bingo con contenido de los invitados (fotos, víde
 Documentación:
 - [docs/PLAN.md](docs/PLAN.md): estado del arte, decisiones y simulaciones.
 - [docs/SETUP.md](docs/SETUP.md): puesta en marcha (Supabase + GitHub Pages) y guía para el día del evento.
+- [docs/IDEAS_FRONTEND.md](docs/IDEAS_FRONTEND.md): investigación y propuestas de personalización del frontend (tótems, presentador, animaciones).
 
 ## Desarrollo
 
