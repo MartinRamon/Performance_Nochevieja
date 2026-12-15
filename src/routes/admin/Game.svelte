@@ -1,5 +1,6 @@
 <script lang="ts">
   import { keys, del } from 'idb-keyval';
+  import { TOTAL_BALLS } from '../../lib/cards';
   import { clearGame } from '../../lib/game';
   import { formatSeconds } from '../../lib/media';
   import { href } from '../../lib/router.svelte';
@@ -8,15 +9,16 @@
   let { event, items }: { event: BingoEvent; items: Item[] } = $props();
   let msg = $state('');
 
-  const cats = $derived(new Set((event.card_categories ?? []).map((c) => c.id)));
-  const balls = $derived(items.filter((i) => i.status === 'approved' && cats.has(i.category_id)));
+  const balls = $derived(items.filter((i) => i.status === 'approved' && i.ball_number != null));
+  const ANIM = 2; // s de animación de extracción
   const perBall = (i: Item) => {
     const s = event.settings;
     const show = i.kind === 'image' ? s.imageSeconds : i.kind === 'text' ? s.textSeconds
       : i.clip_start != null && i.clip_end != null ? i.clip_end - i.clip_start : Math.min(i.duration_s ?? s.maxClipSeconds, s.maxClipSeconds);
-    return show + s.revealSeconds + s.countdownSeconds + 2; // +2 s de animación de extracción
+    return show + s.revealSeconds + s.countdownSeconds + ANIM;
   };
-  const total = $derived(balls.reduce((a, i) => a + perBall(i), 0));
+  const numberOnly = $derived(event.settings.countdownSeconds + ANIM + event.settings.numberSeconds);
+  const total = $derived(balls.reduce((a, i) => a + perBall(i), 0) + (TOTAL_BALLS - balls.length) * numberOnly);
 
   async function clearCache() {
     const ks = (await keys()).filter((k) => String(k).startsWith('cache:'));
@@ -31,8 +33,8 @@
   <div class="grid2">
     <section class="card-panel">
       <h3>Pantalla del bombo</h3>
-      <p>{balls.length} bolas · duración si salen todas: <strong>{formatSeconds(total)}</strong> (min:s), sin contar pausas.</p>
-      <p class="hint">Según la simulación, el bingo suele cantarse cuando han salido entre el 50 % y el 90 % de las bolas (depende de cuántos elementos tenga cada categoría).</p>
+      <p>{TOTAL_BALLS} bolas, {balls.length} con contenido · duración si salen todas: <strong>{formatSeconds(total)}</strong> (min:s), sin contar pausas.</p>
+      <p class="hint">Según la simulación (series de 6 cartones, 20 jugadores), la primera línea llega hacia la bola 38 y el bingo hacia la 73 (≈ 80 % de la duración anterior).</p>
       <ol class="hint">
         <li>Abre la pantalla en el equipo conectado a la TV, preferiblemente con Chrome o Edge.</li>
         <li>Espera a que termine la precarga (los medios quedan guardados para funcionar sin red).</li>

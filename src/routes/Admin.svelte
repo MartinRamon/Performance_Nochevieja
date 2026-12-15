@@ -1,9 +1,8 @@
 <script lang="ts">
   import { backend } from '../lib/backend';
   import { href, navigate } from '../lib/router.svelte';
-  import type { BingoEvent, Category, Item } from '../lib/types';
+  import type { BingoEvent, Item } from '../lib/types';
   import Config from './admin/Config.svelte';
-  import Categories from './admin/Categories.svelte';
   import Moderation from './admin/Moderation.svelte';
   import Cards from './admin/Cards.svelte';
   import Game from './admin/Game.svelte';
@@ -18,11 +17,10 @@
   let newName = $state('');
   let newSlug = $state('');
   let event = $state<BingoEvent | null>(null);
-  let categories = $state<Category[]>([]);
   let items = $state<Item[]>([]);
 
   const tabs = [
-    ['config', 'Configuración'], ['categorias', 'Categorías'], ['moderacion', 'Moderación'],
+    ['config', 'Configuración'], ['moderacion', 'Moderación'],
     ['cartones', 'Cartones'], ['partida', 'Partida'],
   ] as const;
 
@@ -48,7 +46,7 @@
     error = '';
     try {
       event = await backend.getEvent(slug);
-      [categories, items] = await Promise.all([backend.listCategories(event.id), backend.listItems(event.id)]);
+      items = await backend.listItems(event.id);
     } catch (err) {
       error = (err as Error).message;
     }
@@ -70,7 +68,7 @@
     error = '';
     try {
       const ev = await backend.createEvent(newName.trim(), newSlug || slugify(newName));
-      navigate(href(['admin', ev.slug, 'categorias']));
+      navigate(href(['admin', ev.slug, 'config']));
     } catch (err) {
       error = (err as Error).message;
     }
@@ -126,12 +124,10 @@
       {/each}
     </nav>
     {#if error}<p class="error">{error}</p>{/if}
-    {#if tab === 'categorias'}
-      <Categories {event} {categories} {items} {reload} />
-    {:else if tab === 'moderacion'}
-      <Moderation {event} {categories} {items} {reload} />
+    {#if tab === 'moderacion'}
+      <Moderation {event} {items} {reload} />
     {:else if tab === 'cartones'}
-      <Cards {event} {categories} {items} {reload} />
+      <Cards {event} {items} {reload} />
     {:else if tab === 'partida'}
       <Game {event} {items} />
     {:else}

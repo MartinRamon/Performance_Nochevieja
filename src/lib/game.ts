@@ -1,13 +1,14 @@
 // Estado de la partida en la pantalla anfitrión. Se guarda en localStorage para
 // sobrevivir a recargas; no depende de la red durante la partida.
+import { TOTAL_BALLS } from './cards';
 import { cryptoRng, shuffle } from './rng';
 
 export interface GameState {
+  version: 2;
   slug: string;
-  cardSeed: string; // si cambia (re-congelado) la partida guardada deja de valer
-  order: string[]; // ids de elementos en orden de extracción
+  cardSeed: string; // si cambia (cartones regenerados) la partida guardada deja de valer
+  order: number[]; // números 1..90 en orden de extracción
   index: number; // bolas extraídas
-  drawnCategories: string[];
   lineWinners: number[]; // cartones con línea dada por buena
   bingoWinners: number[]; // cartones con bingo dado por bueno
   startedAt: string;
@@ -18,7 +19,7 @@ const key = (slug: string) => `bingo:game:${slug}`;
 export function loadGame(slug: string, cardSeed: string): GameState | null {
   try {
     const g = JSON.parse(localStorage.getItem(key(slug)) ?? 'null') as GameState | null;
-    return g && g.cardSeed === cardSeed && Array.isArray(g.lineWinners) ? g : null;
+    return g && g.version === 2 && g.cardSeed === cardSeed && g.order.length === TOTAL_BALLS ? g : null;
   } catch {
     return null;
   }
@@ -32,10 +33,16 @@ export function clearGame(slug: string) {
   localStorage.removeItem(key(slug));
 }
 
+/** Números ya cantados. */
+export function drawnNumbers(g: GameState | null): number[] {
+  return g ? g.order.slice(0, g.index) : [];
+}
+
 /** Orden del bombo con aleatoriedad criptográfica (no predecible desde la semilla pública). */
-export function newGame(slug: string, cardSeed: string, itemIds: string[]): GameState {
+export function newGame(slug: string, cardSeed: string): GameState {
+  const balls = Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
   return {
-    slug, cardSeed, order: shuffle(itemIds, cryptoRng()), index: 0, drawnCategories: [],
+    version: 2, slug, cardSeed, order: shuffle(balls, cryptoRng()), index: 0,
     lineWinners: [], bingoWinners: [], startedAt: new Date().toISOString(),
   };
 }

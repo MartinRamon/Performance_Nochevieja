@@ -48,12 +48,16 @@ La aplicación usa rutas con `#`, por lo que funciona en `https://<usuario>.gith
 | Paso | Dónde | Qué hacer |
 |---|---|---|
 | 1 | Organizador › Nuevo evento | Nombre e identificador |
-| 2 | Categorías | Añadir categorías (una por línea). Mínimo 15; recomendado ≥ 30 |
-| 3 | Configuración | Compartir el enlace/QR de subida (incluye el código). Ajustar tiempos |
-| 4 | Invitados | Suben foto/vídeo/audio/texto, eligen categoría, título corto y recorte del clip |
-| 5 | Moderación | **En el equipo que hará de pantalla del bombo**: aprobar, rechazar, corregir categoría/título. Lo marcado «No reproducible aquí» no se verá en la partida |
-| 6 | Cartones | Generar (cierra la recogida). Reservar e imprimir rangos. Compartir el QR de cartones digitales |
+| 2 | Configuración | Compartir el enlace/QR de subida (incluye el código). Ajustar tiempos (incluido el de las bolas sin contenido) |
+| 3 | Invitados | Suben foto/vídeo/audio/texto con un título corto y, si procede, el recorte del clip |
+| 4 | Moderación | **En el equipo que hará de pantalla del bombo**: aprobar, rechazar, corregir el título. Lo marcado «No reproducible aquí» no se verá en la partida. Máximo 90 aprobados (uno por bola) |
+| 5 | Cartones | Generar: crea los cartones y reparte al azar los números 1–90 entre lo aprobado (las bolas restantes se cantan solo con el número). La recogida sigue abierta: lo que se apruebe después recibe un número libre al azar. Reservar e imprimir rangos (6 por hoja; empezar en 1, 7, 13… imprime series completas). Compartir el QR de cartones digitales |
+| 6 | Moderación (opcional) | Cambiar el número de bola de un elemento: si el número lo tenía otro, se intercambian |
 | 7 | Partida | Abrir la pantalla del bombo en el equipo de la TV |
+
+### Actualizar una base de datos creada con la versión por categorías
+
+Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor. El script migra la base de datos: **borra la tabla de categorías** y la columna de categoría de cada elemento, añade el número de bola y actualiza las funciones. El contenido subido se conserva. Los cartones generados antes de la migración dejan de ser válidos: en cada evento, «Deshacer cartones» y volver a generarlos.
 
 ## 5. Lista de comprobación del día del evento
 
@@ -62,7 +66,7 @@ La aplicación usa rutas con `#`, por lo que funciona en `https://<usuario>.gith
 - [ ] Abrir el bombo con antelación y esperar a que termine la precarga: después la partida funciona aunque falle la red.
 - [ ] Cartones impresos (cartones reservados como impresos no se asignan a móviles).
 - [ ] QR de cartones digitales visible para quien juegue con el móvil.
-- [ ] Regla de empates acordada (la simulación prevé empates frecuentes; la pantalla de comprobación admite dar por buenos varios cartones).
+- [ ] Regla de empates acordada (simulación con 20 jugadores: ~5 % de líneas y ~10 % de bingos con empate; la pantalla de comprobación admite dar por buenos varios cartones).
 
 Atajos en el bombo: `Espacio` pausa · `→` siguiente · `R` repetir · `V` comprobar cartón · `F` pantalla completa.
 

@@ -2,9 +2,9 @@
 
 Aplicación web para jugar al bingo con contenido de los invitados (fotos, vídeos, audios y textos).
 
-- Los invitados suben contenido y eligen su **categoría**; el organizador lo modera.
-- Los cartones (3×5, estilo español: línea y bingo) muestran **categorías**; se imprimen en PDF y/o se usan en el móvil.
-- La pantalla del bombo reproduce cada elemento sin revelar la respuesta («¿Qué categoría es?») y después muestra la bola con miniatura, título y categoría.
+- Bingo español de **90 bolas**: cartones de 3×9 con 15 números (línea y bingo), generados en series de 6 que contienen del 1 al 90 sin repetir; se imprimen en PDF (6 por A4) y/o se usan en el móvil.
+- Los invitados suben contenido; el organizador lo modera. Al generar los cartones, cada elemento aprobado recibe **al azar un número de bola** (reasignable).
+- En la pantalla del bombo se canta el número (es cuando se marca); si la bola tiene contenido, se reproduce sin revelar el título («¿Sabes qué es?») y al final se revela. Las bolas sin contenido se cantan solo con el número.
 
 Documentación:
 - [docs/PLAN.md](docs/PLAN.md): estado del arte, decisiones y simulaciones.

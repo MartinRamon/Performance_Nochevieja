@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { randomCode } from '../rng';
-import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type Category, type EventPatch, type Item, type ItemPatch, type NewItem, type PublicEvent, type UploadContext } from '../types';
+import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type EventPatch, type Item, type ItemPatch, type NewItem, type PublicEvent, type UploadContext } from '../types';
 import { BackendError, type Backend } from './types';
 
 const BUCKET = 'media';
@@ -70,28 +70,6 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       const { error } = await sb.from('events').update(patch).eq('id', id);
       fail(error);
     },
-    async listCategories(eventId) {
-      const { data, error } = await sb.from('categories').select('*').eq('event_id', eventId)
-        .order('sort').order('name');
-      fail(error);
-      return (data ?? []) as Category[];
-    },
-    async addCategory(eventId, name) {
-      const { data: last } = await sb.from('categories').select('sort').eq('event_id', eventId)
-        .order('sort', { ascending: false }).limit(1);
-      const sort = ((last?.[0]?.sort as number | undefined) ?? 0) + 1;
-      const { error } = await sb.from('categories').insert({ event_id: eventId, name, sort });
-      fail(error);
-    },
-    async renameCategory(id, name) {
-      const { error } = await sb.from('categories').update({ name }).eq('id', id);
-      fail(error);
-    },
-    async deleteCategory(id) {
-      const { error } = await sb.from('categories').delete().eq('id', id);
-      if (error?.code === '23503') throw new BackendError('La categoría tiene contenido asociado: muévelo o bórralo antes.');
-      fail(error);
-    },
     async listItems(eventId) {
       const { data, error } = await sb.from('items').select('*').eq('event_id', eventId)
         .order('created_at');
@@ -101,6 +79,9 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     async updateItem(id, patch: ItemPatch) {
       const { error } = await sb.from('items').update(patch).eq('id', id);
       fail(error);
+    },
+    async setBallNumber(itemId, ball) {
+      fail((await sb.rpc('set_ball_number', { p_item_id: itemId, p_ball: ball })).error);
     },
     async deleteItem(id) {
       const { data, error } = await sb.from('items').select('storage_path, thumb_path').eq('id', id).single();

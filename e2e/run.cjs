@@ -14,13 +14,21 @@ const SLUG = 'fiesta-test';
 const SCALE = Number(process.env.SCALE || 1);
 fs.mkdirSync(OUT, { recursive: true });
 
-const CATS = ['Abuela Carmen', 'Tío Paco', 'Prima Lucía', 'Canciones de los 80', 'Viaje a Galicia', 'Cena de 2019',
-  'Bodas', 'Mascotas', 'Frases célebres', 'Villancicos', 'Fútbol', 'Bailes', 'Recetas', 'Vacaciones',
-  'Cumpleaños', 'Infancia', 'Chistes', 'Películas'];
 const errors = [];
 const log = (...a) => console.log('·', ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK', msg); }
+// Las tarjetas de moderación tienen el título en un <input> con bind:value (propiedad, no atributo).
+async function modCard(page, title) {
+  const arts = page.locator('article.mod');
+  const n = await arts.count();
+  for (let i = 0; i < n; i++) {
+    const a = arts.nth(i);
+    if ((await a.locator('input').first().inputValue().catch(() => '')) === title) return a;
+  }
+  return null;
+}
+const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()).replace(/\D/g, ''));
 
 (async () => {
   const server = spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
@@ -44,15 +52,11 @@ function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK
     await page.fill('#nn', 'Nochevieja en familia');
     await page.fill('#ns', SLUG);
     await page.click('text=Crear');
-    await page.waitForURL(/categorias/);
-    await page.fill('#nc', CATS.join('\n'));
-    await page.click('button:has-text("Añadir")');
-    await page.waitForSelector(`text=Categorías (${CATS.length})`);
-    check(true, `${CATS.length} categorías creadas`);
+    await page.waitForURL(/config/);
+    check(!(await page.locator('text=Categorías').count()), 'no queda rastro de categorías en el panel');
 
     // ---- Configuración: tiempos cortos para la prueba ----
-    await page.goto(BASE + `#/admin/${SLUG}/config`);
-    for (const [id, v] of [['countdownSeconds', 1], ['imageSeconds', 2], ['textSeconds', 2], ['revealSeconds', 2]]) await page.fill('#' + id, String(v));
+    for (const [id, v] of [['countdownSeconds', 1], ['imageSeconds', 2], ['textSeconds', 2], ['revealSeconds', 2], ['numberSeconds', 2]]) await page.fill('#' + id, String(v));
     await page.click('button:has-text("Guardar")');
     await page.waitForSelector('text=Guardado.');
     await shot(page, '02-admin-config');
@@ -65,17 +69,16 @@ function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK
     await mobile.goto(uploadUrl);
     await mobile.fill('#name', 'Ana');
     const plan = [];
-    const files = { img: [0, 1, 2, 3, 4, 5], vid: [0, 1, 2, 3], aud: [0, 1, 2] };
-    CATS.forEach((c, i) => {
-      if (i < 6) plan.push({ cat: c, file: `img${i}.png`, title: `Foto ${i}` });
-      else if (i < 10) plan.push({ cat: c, file: `vid${i - 6}.webm`, title: `Vídeo ${i - 6}`, trim: true });
-      else if (i < 13) plan.push({ cat: c, file: `aud${i - 10}.mp3`, title: `Audio ${i - 10}` });
-      else plan.push({ cat: c, text: `Texto de prueba número ${i}: ¿quién dijo esto en la cena?`, title: `Frase ${i}` });
-    });
-    plan.push({ cat: CATS[1], file: 'h264.mp4', title: 'Vídeo H.264' });
+    check(!(await mobile.locator('#cat').count()), 'la subida ya no pide categoría');
+    for (let i = 0; i < 18; i++) {
+      if (i < 6) plan.push({ file: `img${i}.png`, title: `Foto ${i}` });
+      else if (i < 10) plan.push({ file: `vid${i - 6}.webm`, title: `Vídeo ${i - 6}`, trim: true });
+      else if (i < 13) plan.push({ file: `aud${i - 10}.mp3`, title: `Audio ${i - 10}` });
+      else plan.push({ text: `Texto de prueba número ${i}: ¿quién dijo esto en la cena?`, title: `Frase ${i}` });
+    }
+    plan.push({ file: 'h264.mp4', title: 'Vídeo H.264' });
     let n = 0;
     for (const it of plan) {
-      await mobile.selectOption('#cat', { label: it.cat });
       if (it.text) {
         await mobile.click('button:has-text("Texto")');
         await mobile.fill('#txt', it.text);
@@ -102,30 +105,54 @@ function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK
     await page.waitForSelector('text=Pendientes (19)');
     await sleep(2500); // dejar que cada vídeo/audio cargue sus metadatos
     await shot(page, '05-moderacion');
-    const h264Flag = await page.locator('article:has(input[value="Vídeo H.264"]) .bad').count();
-    log('Vídeo H.264 marcado como no reproducible en este Chromium:', h264Flag > 0);
+    const h264 = await modCard(page, 'Vídeo H.264');
+    log('Vídeo H.264 marcado como no reproducible en este Chromium:', h264 ? (await h264.locator('.bad').count()) > 0 : '¿no encontrado?');
     await page.click('button:has-text("reproducibles")');
     await page.waitForSelector('text=/Aprobados \\(1[89]\\)/');
     const approved = await page.locator('button:has-text("Aprobados")').innerText();
+    const nApproved = Number(approved.replace(/\D/g, ''));
     check(true, 'aprobación masiva: ' + approved);
+    check(!(await page.locator('.ballchip').count()), 'sin cartones generados todavía no hay números de bola');
 
     // ---- Cartones ----
     await page.goto(BASE + `#/admin/${SLUG}/cartones`);
     await page.fill('#nc', '12');
     await page.click('button:has-text("Generar cartones")');
     await page.waitForSelector('text=Cartones generados');
-    await page.fill('#pf', '1'); await page.fill('#pt', '4');
+    await page.waitForSelector('.ballgrid');
+    const withContent = await page.locator('.ballgrid .b.has').count();
+    check((await page.locator('.ballgrid .b').count()) === 90 && withContent === nApproved, `tablero de 90 bolas con ${withContent} números con contenido`);
+    await shot(page, '06a-admin-bolas');
+
+    // Reasignación manual: «Foto 0» toma el número de «Foto 1» (se intercambian)
+    await page.goto(BASE + `#/admin/${SLUG}/moderacion`);
+    await page.click('button:has-text("Aprobados")');
+    await sleep(800);
+    let f0 = await modCard(page, 'Foto 0'), f1 = await modCard(page, 'Foto 1');
+    const n0 = await ballOf(f0), n1 = await ballOf(f1);
+    await f0.locator('input.ball').fill(String(n1));
+    await f0.locator('input.ball').press('Tab');
+    await sleep(1200);
+    f0 = await modCard(page, 'Foto 0'); f1 = await modCard(page, 'Foto 1');
+    check((await ballOf(f0)) === n1 && (await ballOf(f1)) === n0, `intercambio de números: Foto 0 ${n0}→${n1}, Foto 1 ${n1}→${n0}`);
+    await shot(page, '06b-moderacion-numeros');
+
+    await page.goto(BASE + `#/admin/${SLUG}/cartones`);
+    await page.waitForSelector('text=Cartones generados');
+    await page.fill('#pf', '1'); await page.fill('#pt', '6');
     const [print] = await Promise.all([ctx.waitForEvent('page'), page.click('button:has-text("Reservar e imprimir")')]);
     await print.waitForSelector('.slot');
     await sleep(500);
     log('URL impresión:', print.url(), 'slots:', await print.locator('.slot').count());
-    check((await print.locator('.slot').count()) === 4, 'página de impresión con 4 cartones');
+    check((await print.locator('.slot').count()) === 6, 'página de impresión con 6 cartones (una serie)');
+    const seriesNums = await print.locator('.card .cell:not(.empty)').allInnerTexts();
+    check(seriesNums.length === 90 && new Set(seriesNums).size === 90, 'la serie impresa contiene los 90 números sin repetir');
     await shot(print, '06-imprimir');
     const pdfPath = path.join(OUT, 'cartones.pdf');
     await print.emulateMedia({ media: 'print' });
     await print.pdf({ path: pdfPath, format: 'A4', printBackground: true, preferCSSPageSize: true });
     const pages = Number(require('child_process').execSync(`pdfinfo "${pdfPath}"`).toString().match(/Pages:\s+(\d+)/)[1]);
-    check(pages === 1, `PDF: 4 cartones en ${pages} hoja(s) A4`);
+    check(pages === 1, `PDF: 6 cartones en ${pages} hoja(s) A4`);
     await print.close();
     await shot(page, '07-admin-cartones');
 
@@ -135,9 +162,11 @@ function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK
     await mobile.click('button:has-text("Dame un cartón")');
     await mobile.waitForSelector('.card .num');
     const myNum = Number((await mobile.locator('.card .num').innerText()).replace(/\D/g, ''));
-    check(myNum === 5, `jugador recibe el cartón nº ${myNum} (1–4 reservados para imprimir)`);
-    await mobile.locator('.cell').nth(0).click();
-    await mobile.locator('.cell').nth(3).click();
+    check(myNum === 7, `jugador recibe el cartón nº ${myNum} (1–6 reservados para imprimir)`);
+    check((await mobile.locator('.card .cell').count()) === 27 && (await mobile.locator('.card .cell:not(.empty)').count()) === 15, 'cartón digital 3×9 con 15 números');
+    await mobile.locator('.card .cell:not(.empty)').nth(0).click();
+    await mobile.locator('.card .cell:not(.empty)').nth(3).click();
+    check((await mobile.locator('.card .cell.marked').count()) === 2, 'marcado manual de 2 números');
     await shot(mobile, '08-jugador-carton');
 
     // ---- Bombo ----
@@ -146,9 +175,25 @@ function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK
     await shot(page, '09-bombo-listo');
     await page.locator('button.start').click({ force: true });
     await page.waitForSelector('.count'); await shot(page, '10-bombo-cuenta-atras');
-    await page.waitForSelector('.ballno'); await shot(page, '11-bombo-extraccion');
-    await page.waitForSelector('.media'); await sleep(600); await shot(page, '12-bombo-reproduccion');
-    await page.waitForSelector('.reveal', { timeout: 30000 }); await sleep(1200); await shot(page, '13-bombo-revelado');
+    await page.waitForSelector('.ballno'); await sleep(900); await shot(page, '11-bombo-extraccion');
+    // Avanzar hasta la primera bola sin contenido y la primera con contenido
+    let shotEmpty = false, shotMedia = false;
+    for (let k = 0; k < 400 && !(shotEmpty && shotMedia); k++) {
+      if (!shotMedia && await page.locator('.media').count()) {
+        await sleep(700); await shot(page, '12-bombo-reproduccion');
+        await page.keyboard.press('ArrowRight');
+        await page.waitForSelector('.reveal .title'); await sleep(1300); await shot(page, '13-bombo-revelado');
+        check(true, 'bola con contenido: número → reproducción → título');
+        shotMedia = true;
+      } else if (!shotEmpty && await page.locator('.reveal').count() && !(await page.locator('.reveal .title').count())) {
+        await sleep(900); await shot(page, '13b-bombo-solo-numero');
+        check(true, 'bola sin contenido: solo número');
+        shotEmpty = true;
+      }
+      await page.keyboard.press('ArrowRight');
+      await sleep(150);
+    }
+    check(shotEmpty && shotMedia, 'se han visto bolas con y sin contenido');
 
     // Avanzar rápido hasta que algún cartón tenga línea
     const winners = async () => {
@@ -161,7 +206,7 @@ function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK
       return Number(t.match(/\((\d+)\)/)[1]) > 0 ? list.split(',').map((x) => Number(x.trim())) : [];
     };
     let w = [];
-    for (let k = 0; k < 200 && !w.length; k++) {
+    for (let k = 0; k < 600 && !w.length; k++) {
       await page.keyboard.press('ArrowRight');
       await sleep(150);
       if (await page.locator('.reveal').count()) w = await winners();
@@ -184,7 +229,7 @@ function check(cond, msg) { if (!cond) throw new Error('FALLO: ' + msg); log('OK
     await page.locator('button.start').click({ force: true });
 
     let b = [];
-    for (let k = 0; k < 400 && !b.length; k++) {
+    for (let k = 0; k < 900 && !b.length; k++) {
       await page.keyboard.press('ArrowRight');
       await sleep(120);
       if (await page.locator('.reveal').count()) b = await winners();

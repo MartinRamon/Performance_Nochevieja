@@ -1,14 +1,13 @@
 // Backend de demostración: todo se guarda en IndexedDB de este navegador.
 // Sirve para probar la aplicación sin configurar Supabase (un único dispositivo).
 import { get, set, del } from 'idb-keyval';
-import { randomCode } from '../rng';
-import { CELLS } from '../cards';
-import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type Category, type Item, type NewItem } from '../types';
+import { cryptoRng, randomCode, shuffle } from '../rng';
+import { TOTAL_BALLS } from '../cards';
+import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type Item, type NewItem } from '../types';
 import { BackendError, type Backend } from './types';
 
 interface Db {
   events: BingoEvent[];
-  categories: Category[];
   items: Item[];
   cards: (CardRow & { event_id: string })[];
 }
@@ -18,7 +17,7 @@ const blobKey = (p: string) => `demo:blob:${p}`;
 const urlCache = new Map<string, string>();
 
 async function load(): Promise<Db> {
-  return (await get<Db>(DB_KEY)) ?? { events: [], categories: [], items: [], cards: [] };
+  return (await get<Db>(DB_KEY)) ?? { events: [], items: [], cards: [] };
 }
 async function save(db: Db) {
   // Copia JSON: evita DataCloneError con objetos reactivos (Proxy) de Svelte.
@@ -40,6 +39,21 @@ function checkCode(e: BingoEvent, code: string) {
 }
 const now = () => new Date().toISOString();
 
+// Mismas reglas que el disparador y las funciones SQL de supabase/schema.sql.
+function freeBalls(db: Db, eventId: string): number[] {
+  const used = new Set(db.items.filter((i) => i.event_id === eventId && i.ball_number != null).map((i) => i.ball_number));
+  return Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1).filter((n) => !used.has(n));
+}
+function applyBallRules(db: Db, it: Item, wasApproved: boolean) {
+  if (it.status !== 'approved') { it.ball_number = null; return; }
+  const ev = db.events.find((e) => e.id === it.event_id);
+  if (it.ball_number == null && !wasApproved && ev?.frozen) {
+    const free = freeBalls(db, it.event_id);
+    if (!free.length) throw new BackendError(`Ya hay ${TOTAL_BALLS} elementos con número de bola: rechaza alguno antes.`);
+    it.ball_number = free[Math.floor(Math.random() * free.length)];
+  }
+}
+
 export function createDemoBackend(): Backend {
   return {
     mode: 'demo',
@@ -53,7 +67,7 @@ export function createDemoBackend(): Backend {
         if (db.events.some((e) => e.slug === slug)) throw new BackendError('Ya existe un evento con ese identificador');
         const e: BingoEvent = {
           id: crypto.randomUUID(), slug, name, upload_code: randomCode(6), uploads_open: true,
-          frozen: false, card_seed: null, num_cards: 0, card_categories: null,
+          frozen: false, card_seed: null, num_cards: 0,
           settings: { ...DEFAULT_SETTINGS }, created_at: now(),
         };
         db.events.push(e);
@@ -67,31 +81,24 @@ export function createDemoBackend(): Backend {
     async updateEvent(id, patch) {
       await mutate((db) => Object.assign(db.events.find((e) => e.id === id)!, patch));
     },
-    async listCategories(eventId) {
-      return (await load()).categories.filter((c) => c.event_id === eventId)
-        .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
-    },
-    async addCategory(eventId, name) {
-      await mutate((db) => {
-        const cats = db.categories.filter((c) => c.event_id === eventId);
-        if (cats.some((c) => c.name === name)) throw new BackendError('Ya existe esa categoría');
-        db.categories.push({ id: crypto.randomUUID(), event_id: eventId, name, sort: cats.length + 1 });
-      });
-    },
-    async renameCategory(id, name) {
-      await mutate((db) => { db.categories.find((c) => c.id === id)!.name = name; });
-    },
-    async deleteCategory(id) {
-      await mutate((db) => {
-        if (db.items.some((i) => i.category_id === id)) {
-          throw new BackendError('La categoría tiene contenido asociado: muévelo o bórralo antes.');
-        }
-        db.categories = db.categories.filter((c) => c.id !== id);
-      });
-    },
     async listItems(eventId) { return (await load()).items.filter((i) => i.event_id === eventId); },
     async updateItem(id, patch) {
-      await mutate((db) => Object.assign(db.items.find((i) => i.id === id)!, patch));
+      await mutate((db) => {
+        const it = db.items.find((i) => i.id === id)!;
+        const before = { ...it };
+        Object.assign(it, patch);
+        try { applyBallRules(db, it, before.status === 'approved'); } catch (e) { Object.assign(it, before); throw e; }
+      });
+    },
+    async setBallNumber(itemId, ball) {
+      await mutate((db) => {
+        if (!Number.isInteger(ball) || ball < 1 || ball > TOTAL_BALLS) throw new BackendError('Número de bola no válido');
+        const it = db.items.find((i) => i.id === itemId);
+        if (!it || it.status !== 'approved') throw new BackendError('Solo se puede numerar contenido aprobado');
+        const other = db.items.find((i) => i.event_id === it.event_id && i.ball_number === ball && i.id !== it.id);
+        if (other) other.ball_number = it.ball_number;
+        it.ball_number = ball;
+      });
     },
     async deleteItem(id) {
       const item = await mutate((db) => {
@@ -117,17 +124,16 @@ export function createDemoBackend(): Backend {
     async freezeEvent(eventId, numCards) {
       await mutate((db) => {
         if (numCards < 1 || numCards > 999) throw new BackendError('Número de cartones no válido');
-        const approved = new Set(db.items.filter((i) => i.event_id === eventId && i.status === 'approved').map((i) => i.category_id));
-        const cats = db.categories.filter((c) => c.event_id === eventId && approved.has(c.id))
-          .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name));
-        if (cats.length < CELLS) {
-          throw new BackendError(`Se necesitan al menos ${CELLS} categorías con contenido aprobado (hay ${cats.length})`);
+        const evItems = db.items.filter((i) => i.event_id === eventId);
+        const approved = evItems.filter((i) => i.status === 'approved');
+        if (approved.length > TOTAL_BALLS) {
+          throw new BackendError(`Hay ${approved.length} elementos aprobados y solo ${TOTAL_BALLS} bolas: rechaza ${approved.length - TOTAL_BALLS}.`);
         }
+        const balls = shuffle(Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1), cryptoRng());
+        for (const i of evItems) i.ball_number = null;
+        shuffle(approved, cryptoRng()).forEach((i, k) => (i.ball_number = balls[k]));
         const e = db.events.find((x) => x.id === eventId)!;
-        Object.assign(e, {
-          frozen: true, uploads_open: false, num_cards: numCards, card_seed: crypto.randomUUID(),
-          card_categories: cats.map((c) => ({ id: c.id, name: c.name })),
-        });
+        Object.assign(e, { frozen: true, num_cards: numCards, card_seed: crypto.randomUUID() });
         db.cards = db.cards.filter((c) => c.event_id !== eventId);
         for (let n = 1; n <= numCards; n++) {
           db.cards.push({ event_id: eventId, number: n, player_name: null, channel: null, claimed_at: null });
@@ -136,7 +142,8 @@ export function createDemoBackend(): Backend {
     },
     async unfreezeEvent(eventId) {
       await mutate((db) => {
-        Object.assign(db.events.find((x) => x.id === eventId)!, { frozen: false, card_categories: null, card_seed: null, num_cards: 0 });
+        Object.assign(db.events.find((x) => x.id === eventId)!, { frozen: false, card_seed: null, num_cards: 0 });
+        for (const i of db.items) if (i.event_id === eventId) i.ball_number = null;
         db.cards = db.cards.filter((c) => c.event_id !== eventId);
       });
     },
@@ -152,15 +159,13 @@ export function createDemoBackend(): Backend {
     },
     async getPublicEvent(slug) {
       const e = eventBySlug(await load(), slug);
-      return { slug: e.slug, name: e.name, frozen: e.frozen, card_seed: e.card_seed, num_cards: e.num_cards, card_categories: e.card_categories };
+      return { slug: e.slug, name: e.name, frozen: e.frozen, card_seed: e.card_seed, num_cards: e.num_cards };
     },
     async getUploadContext(slug, code) {
       const db = await load();
       const e = eventBySlug(db, slug);
       checkCode(e, code);
-      const categories = db.categories.filter((c) => c.event_id === e.id)
-        .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name)).map((c) => ({ id: c.id, name: c.name }));
-      return { event_name: e.name, uploads_open: e.uploads_open, categories, max_clip_seconds: e.settings.maxClipSeconds ?? 20 };
+      return { event_name: e.name, uploads_open: e.uploads_open, max_clip_seconds: e.settings.maxClipSeconds ?? 20 };
     },
     async uploadMedia(blob, ext) {
       const path = `demo/${crypto.randomUUID()}.${ext}`;
@@ -172,8 +177,7 @@ export function createDemoBackend(): Backend {
         const e = eventBySlug(db, slug);
         checkCode(e, code);
         if (!e.uploads_open) throw new BackendError('La recogida de contenido está cerrada');
-        if (!db.categories.some((c) => c.id === item.category_id && c.event_id === e.id)) throw new BackendError('Categoría no válida');
-        db.items.push({ ...item, id: crypto.randomUUID(), event_id: e.id, status: 'pending', created_at: now() });
+        db.items.push({ ...item, id: crypto.randomUUID(), event_id: e.id, status: 'pending', ball_number: null, created_at: now() });
       });
     },
     async claimCard(slug, playerName) {

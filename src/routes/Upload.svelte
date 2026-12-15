@@ -12,7 +12,6 @@
   let loadError = $state('');
 
   let name = $state(localStorage.getItem('bingo:uploader') ?? '');
-  let categoryId = $state('');
   let mode = $state<'file' | 'text'>('file');
   let file = $state<File | null>(null);
   let kind = $state<ItemKind | null>(null);
@@ -105,7 +104,6 @@
     e.preventDefault();
     error = '';
     if (!ctx) return;
-    if (!categoryId) { error = 'Elige una categoría.'; return; }
     if (!title.trim()) { error = 'Escribe un título corto.'; return; }
     if (mode === 'text' && !text.trim()) { error = 'Escribe el texto.'; return; }
     if (mode === 'file' && !file) { error = 'Elige un fichero.'; return; }
@@ -113,7 +111,7 @@
     localStorage.setItem('bingo:uploader', name.trim());
     try {
       const item: NewItem = {
-        category_id: categoryId, kind: mode === 'text' ? 'text' : kind!, title: title.trim(),
+        kind: mode === 'text' ? 'text' : kind!, title: title.trim(),
         text_content: mode === 'text' ? text.trim() : null, storage_path: null, thumb_path: null,
         mime: null, size_bytes: null, duration_s: null, clip_start: null, clip_end: null,
         uploader_name: name.trim() || null,
@@ -179,16 +177,10 @@
     {#if !ctx.uploads_open}
       <p class="warn">La recogida de contenido está cerrada.</p>
     {:else}
-      <p class="hint">Sube algo para el bingo y elige a qué categoría pertenece: en el cartón solo aparecerá la categoría, así que el resto tendrá que adivinarla. El título se mostrará al revelar la bola.</p>
+      <p class="hint">Sube una foto, un vídeo, un audio o una frase. Cada contenido aprobado se asociará a un número del bingo: cuando salga esa bola se reproducirá en la pantalla grande y el título se revelará al final, así que elige algo que dé juego para adivinar.</p>
       <form class="card-panel" onsubmit={submit}>
         <label for="name">Tu nombre (opcional)</label>
         <input id="name" bind:value={name} maxlength="40" />
-
-        <label for="cat">Categoría</label>
-        <select id="cat" bind:value={categoryId} required>
-          <option value="" disabled>— Elige —</option>
-          {#each ctx.categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-        </select>
 
         <div class="tabs" role="tablist">
           <button type="button" class:secondary={mode !== 'file'} onclick={() => (mode = 'file')}>📎 Foto, vídeo o audio</button>

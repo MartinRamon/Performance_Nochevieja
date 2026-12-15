@@ -2,15 +2,17 @@
 
 Fecha del documento: 14/12/2026. Evento objetivo: 31/12/2026 (17 días).
 
-## 0. Decisiones tomadas (14/12/2026)
+## 0. Decisiones tomadas (14/12/2026, revisadas el 15/12/2026)
+
+**Cambio de diseño del 15/12/2026:** se abandona el bingo por categorías. Ahora es un bingo numérico en el que cada número de bola corresponde a un elemento multimedia. Las filas D3, D4 y D5 de la tabla recogen la decisión vigente.
 
 | Decisión | Resolución |
 |---|---|
 | D1 Modalidad | Presencial: una pantalla grande + jugadores en la sala |
 | D2 Reproducción | Solo en la pantalla anfitrión |
-| D3 Representación | **El cartón muestra categorías**; la miniatura y el título corto se usan en las bolas |
-| D4 Mecánica | Adivinanza: se reproduce el elemento sin título ni categoría y después se revela |
-| D5 Formato | Estilo español: 3×5 (15 categorías), premios línea y bingo |
+| D3 Representación | **El cartón muestra números** (opción c). Cada elemento aprobado se asocia a un número de bola, **asignado al azar** al generar los cartones; el organizador puede reasignarlo (intercambio). Sin categorías. *(Antes: categorías en el cartón.)* |
+| D4 Mecánica | Se canta primero el número (se marca); si la bola tiene contenido, se reproduce sin título («¿Sabes qué es?») y después se revela. Las bolas sin contenido se cantan solo con el número |
+| D5 Formato | Bingo español de **90 bolas fijas**: cartón 3×9 con 15 números (5 por fila, columnas por decenas 1–9 … 80–90), premios línea y bingo. Cartones generados en **series de 6** que cubren del 1 al 90 sin repetir. *(Antes: 3×5 con 15 categorías.)* |
 | D6 Soporte | Impreso y digital, con el mismo número de cartón |
 | D7 Marcado | Manual; verificación por número en la pantalla anfitrión |
 | D8, D11–D13 | Según recomendación |
@@ -19,7 +21,24 @@ Fecha del documento: 14/12/2026. Evento objetivo: 31/12/2026 (17 días).
 | D14 Frontend | Vite + Svelte 5 + TypeScript (recomendación, sin objeción) |
 | D15 Estética | Festiva con animaciones (bombo, cuenta atrás, revelado, confeti); tema centralizado en `src/theme.css` para personalizarlo |
 
-### Consecuencia de D3: modelo por categorías
+### Consecuencia de D3/D5: bingo de 90 bolas (vigente)
+
+Formato del cartón español de 90 bolas: 3 filas × 9 columnas, 15 números (5 por fila), con la columna determinada por la decena (1–9, 10–19, …, 80–90). Fuentes: [laps4.com](https://www.laps4.com/preguntas-y-respuestas/como-se-juega-al-bingo-de-90-bolas), [yogonet.com](https://www.yogonet.com/latinoamerica/noticias/2026/05/19/108934-reglas-basicas-para-jugar-bingo), [newsinamerica.com](https://newsinamerica.com/pdcc/gente/tecnologia/2026/75-80-o-90-bolas-como-el-formato-del-bingo-cambia-la-probabilidad-y-el-ritmo-de-juego/).
+
+Simulación propia: cartones del generador real (series de 6), bombo de 90 bolas y 2.000 partidas por fila.
+
+| Jugadores | 1ª línea (bola) | P(empate línea) | Bingo (bola) | P(empate bingo) |
+|---|---|---|---|---|
+| 10 | 42,9 | 2,4 % | 75,7 (84 %) | 6,1 % |
+| 20 | 37,9 | 4,8 % | 73,0 (81 %) | 9,6 % |
+| 40 | 33,5 | 6,5 % | 70,0 (78 %) | 11,3 % |
+
+Conclusiones:
+- El número de cartones distintos ya no depende de cuánto contenido haya. Los empates bajan mucho respecto al modelo por categorías: un bingo con 20 jugadores empataba el 51 % de las veces con 20 categorías y ahora empata el 9,6 %.
+- La duración depende de cuántas bolas tienen contenido. Una bola sin contenido dura la cuenta atrás, más unos 2 s de animación, más el tiempo configurado para las bolas sin contenido (4 s por defecto).
+- Con más de 90 elementos aprobados no se pueden generar los cartones: el organizador debe rechazar el exceso.
+
+### Modelo anterior por categorías (sustituido el 15/12/2026)
 
 Cada bola es un elemento concreto; al revelarse, se marca **su categoría**. Una categoría puede tener varios elementos: la segunda vez que sale no marca nada nuevo. Simulación (cartón 3×5 con 15 categorías distintas, 20 jugadores, 3.000 partidas por fila):
 
