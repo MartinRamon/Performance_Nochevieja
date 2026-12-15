@@ -24,7 +24,6 @@ const PORT = 4183, BASE = `http://localhost:${PORT}/`, SLUG = 'hevc-test';
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log('·', ...a);
-const CATS = Array.from({ length: 15 }, (_, i) => `Categoría ${String(i + 1).padStart(2, '0')}`);
 
 (async () => {
   const server = spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
@@ -38,21 +37,17 @@ const CATS = Array.from({ length: 15 }, (_, i) => `Categoría ${String(i + 1).pa
     await page.goto(BASE + '#/admin');
     if (await page.locator('.demo-banner').count() === 0) throw new Error('La compilación no está en modo demo');
     await page.fill('#nn', 'HEVC'); await page.fill('#ns', SLUG); await page.click('text=Crear');
-    await page.waitForURL(/categorias/);
-    await page.fill('#nc', CATS.join('\n')); await page.click('button:has-text("Añadir")');
-    await page.waitForSelector(`text=Categorías (${CATS.length})`);
-    await page.goto(BASE + `#/admin/${SLUG}/config`);
-    for (const [id, v] of [['countdownSeconds', 1], ['imageSeconds', 2], ['textSeconds', 2], ['revealSeconds', 3]]) await page.fill('#' + id, String(v));
+    await page.waitForURL(/config/);
+    for (const [id, v] of [['countdownSeconds', 1], ['imageSeconds', 2], ['textSeconds', 2], ['revealSeconds', 3], ['numberSeconds', 2]]) await page.fill('#' + id, String(v));
     await page.click('button:has-text("Guardar")'); await page.waitForSelector('text=Guardado.');
     const uploadUrl = await page.inputValue('input[aria-label="Enlace de subida"]');
 
     // ---- Subida: 2 HEVC + 13 imágenes/vídeos normales ----
     const up = await ctx.newPage(); await up.setViewportSize({ width: 400, height: 900 });
     await up.goto(uploadUrl);
-    const plan = CATS.map((c, i) => ({ cat: c, file: i === 0 ? 'hevc_iphone.mov' : i === 1 ? 'hevc.mp4' : i % 2 ? `img${i % 6}.png` : `vid${i % 4}.webm`, title: i === 0 ? 'HEVC iPhone MOV' : i === 1 ? 'HEVC MP4' : `Normal ${i}` }));
+    const plan = Array.from({ length: 15 }, (_, i) => ({ file: i === 0 ? 'hevc_iphone.mov' : i === 1 ? 'hevc.mp4' : i % 2 ? `img${i % 6}.png` : `vid${i % 4}.webm`, title: i === 0 ? 'HEVC iPhone MOV' : i === 1 ? 'HEVC MP4' : `Normal ${i}` }));
     let n = 0;
     for (const it of plan) {
-      await up.selectOption('#cat', { label: it.cat });
       await up.setInputFiles('input[type=file]', path.join(MEDIA, it.file));
       if (it.file.startsWith('hevc')) {
         await sleep(2500);
@@ -100,18 +95,19 @@ const CATS = Array.from({ length: 15 }, (_, i) => `Categoría ${String(i + 1).pa
     await page.screenshot({ path: path.join(OUT, 'hevc-bombo-listo.png') });
     await page.locator('button.start').click({ force: true });
     const seen = new Set();
-    for (let k = 0; k < 300 && seen.size < 2; k++) {
+    for (let k = 0; k < 900 && seen.size < 2; k++) {
       if (await page.locator('.media').count()) {
         const reveal = page.locator('.media img, .media p, .media video');
         const html = await page.locator('.media').innerHTML();
         // Avanzar a revelado para saber qué bola es
         await page.keyboard.press('ArrowRight');
         await page.waitForSelector('.reveal', { timeout: 10000 });
+        await page.waitForSelector('.reveal .title', { timeout: 10000 });
         const title = await page.locator('.reveal .title').innerText();
         if (title.includes('HEVC') && !seen.has(title)) {
           seen.add(title);
           const fallback = /sin vista previa|No se puede reproducir/.test(html) ? 'fallback' : /<video/.test(html) ? 'intentó <video>' : 'otro';
-          log(`Bombo «${title}»: durante el juego → ${fallback}; revelado con categoría «${await page.locator('.reveal .cat').innerText()}»`);
+          log(`Bombo «${title}»: durante el juego → ${fallback}; revelado en la extracción «${(await page.locator('.counter').innerText())}» con título «${title}»`);
           await sleep(1800); // fin de la animación de entrada
           await page.screenshot({ path: path.join(OUT, `hevc-bombo-revelado-${seen.size}.png`) });
         }

@@ -12,17 +12,16 @@
 
   $effect(() => { backend.getPublicEvent(slug).then((e) => (ev = e)).catch((e) => (error = (e as Error).message)); });
 
-  const names = $derived(Object.fromEntries((ev?.card_categories ?? []).map((c) => [c.id, c.name])));
   const cards = $derived.by((): Card[] => {
-    if (!ev?.card_seed || !ev.card_categories) return [];
-    const all = generateCards(ev.card_categories.map((c) => c.id), ev.num_cards, ev.card_seed);
+    if (!ev?.card_seed || !ev.num_cards) return [];
+    const all = generateCards(ev.num_cards, ev.card_seed);
     const end = to > 0 ? Math.min(to, all.length) : all.length;
     return all.slice(Math.max(1, from) - 1, end);
   });
 </script>
 
 <div class="toolbar no-print">
-  <span>{cards.length} cartones · 4 por hoja A4</span>
+  <span>{cards.length} cartones · 6 por hoja A4 (una serie completa si el rango empieza en 1, 7, 13…)</span>
   <button onclick={() => window.print()}>🖨️ Imprimir / Guardar PDF</button>
 </div>
 {#if error}<p class="error no-print">{error}</p>{/if}
@@ -30,8 +29,8 @@
 <div class="sheet">
   {#each cards as c (c.number)}
     <div class="slot">
-      <div class="cardwrap"><BingoCard number={c.number} cells={c.cells} {names} eventName={ev?.name} variant="print" /></div>
-      <div class="qr"><Qr value={absoluteUrl(href(['carton', slug, c.number]))} size={88} dark="#000" /><small>Versión digital</small></div>
+      <div class="cardwrap"><BingoCard number={c.number} grid={c.grid} series={c.series} eventName={ev?.name} variant="print" /></div>
+      <div class="qr"><Qr value={absoluteUrl(href(['carton', slug, c.number]))} size={80} dark="#000" /><small>Versión digital</small></div>
     </div>
   {/each}
 </div>
@@ -40,10 +39,10 @@
   :global(body:has(.sheet)) { background: #eee; }
   .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .8rem 1rem; background: #1b0b33; }
   .sheet { width: 210mm; margin: 1rem auto; background: #fff; color: #000; padding: 10mm; }
-  .slot { display: flex; gap: 4mm; align-items: center; padding: 2.5mm 0; border-bottom: 1px dashed #aaa; break-inside: avoid; }
-  .slot:nth-child(4n) { break-after: page; border-bottom: 0; }
+  .slot { display: flex; gap: 3mm; align-items: center; padding: 1.6mm 0; border-bottom: 1px dashed #aaa; break-inside: avoid; }
+  .slot:nth-child(6n) { break-after: page; border-bottom: 0; }
   .cardwrap { flex: 1; }
-  .qr { display: grid; justify-items: center; gap: 1mm; color: #444; font-size: 7pt; }
+  .qr { display: grid; justify-items: center; gap: .5mm; color: #444; font-size: 6.5pt; }
   @media print {
     @page { size: A4 portrait; margin: 8mm; }
     .sheet { margin: 0; width: auto; padding: 0; }

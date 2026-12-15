@@ -8,7 +8,7 @@
   <div class="hero">
     <Drum size={180} />
     <h1>Bingo de Nochevieja</h1>
-    <p class="hint">Sube fotos, vídeos, audios o frases. El bombo los irá sacando y tendréis que adivinar a qué categoría pertenece cada uno.</p>
+    <p class="hint">Sube fotos, vídeos, audios o frases. Cada contenido se asocia a un número del bingo: cuando sale la bola, se reproduce en la pantalla grande y hay que adivinar qué o quién es.</p>
   </div>
 
   <section class="card-panel">

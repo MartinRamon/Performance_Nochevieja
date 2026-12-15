@@ -2,18 +2,20 @@
   import { onMount, untrack } from 'svelte';
   import { backend } from '../../lib/backend';
   import { formatBytes } from '../../lib/media';
-  import type { Category, Item, ItemPatch } from '../../lib/types';
+  import { TOTAL_BALLS } from '../../lib/cards';
+  import type { Item, ItemPatch } from '../../lib/types';
 
   interface Props {
-    item: Item; categories: Category[]; frozen: boolean; frozenCategoryIds: Set<string> | null;
+    item: Item; frozen: boolean;
     onChanged: () => Promise<void>; onPlayable: (id: string, ok: boolean) => void;
   }
-  let { item, categories, frozen, frozenCategoryIds, onChanged, onPlayable }: Props = $props();
+  let { item, frozen, onChanged, onPlayable }: Props = $props();
 
   let url = $state<string | null>(null);
   let thumbUrl = $state<string | null>(null);
   let playable = $state<boolean | null>(untrack(() => (item.kind === 'image' || item.kind === 'text' ? true : null)));
   let title = $state(untrack(() => item.title));
+  let ball = $state<number | null>(untrack(() => item.ball_number));
   let error = $state('');
   let mediaEl = $state<HTMLMediaElement | null>(null);
 
@@ -51,12 +53,19 @@
     error = '';
     try { await backend.updateItem(item.id, p); await onChanged(); } catch (e) { error = (e as Error).message; }
   }
+  async function changeBall() {
+    error = '';
+    if (ball == null || !Number.isInteger(ball) || ball < 1 || ball > TOTAL_BALLS) {
+      error = `El número debe estar entre 1 y ${TOTAL_BALLS}.`; ball = item.ball_number; return;
+    }
+    if (ball === item.ball_number) return;
+    try { await backend.setBallNumber(item.id, ball); await onChanged(); } catch (e) { error = (e as Error).message; ball = item.ball_number; }
+  }
   async function remove() {
     if (!confirm(`¿Borrar definitivamente «${item.title}»?`)) return;
     try { await backend.deleteItem(item.id); await onChanged(); } catch (e) { error = (e as Error).message; }
   }
   const icon: Record<string, string> = { image: '🖼️', video: '🎬', audio: '🎵', text: '💬' };
-  const outOfCards = $derived(frozenCategoryIds != null && !frozenCategoryIds.has(item.category_id));
 </script>
 
 <article class="mod card-panel {item.status}">
@@ -78,14 +87,17 @@
   <div class="meta">
     <div class="row">
       <span>{icon[item.kind]}</span>
+      {#if item.ball_number != null}<span class="chip ballchip">🎱 {item.ball_number}</span>{/if}
       <span class="chip">{item.status === 'pending' ? '⏳ Pendiente' : item.status === 'approved' ? '✓ Aprobado' : '✕ Rechazado'}</span>
       {#if playable === false}<span class="chip bad" title="Este navegador no puede reproducirlo. Si este es el equipo anfitrión, no servirá en la partida.">⚠ No reproducible aquí</span>{/if}
-      {#if outOfCards}<span class="chip bad" title="La categoría no está en los cartones generados">Fuera de cartones</span>{/if}
     </div>
     <input bind:value={title} maxlength="60" onchange={() => title.trim() && patch({ title: title.trim() })} aria-label="Título" />
-    <select value={item.category_id} disabled={frozen} onchange={(e) => patch({ category_id: e.currentTarget.value })} aria-label="Categoría">
-      {#each categories as c (c.id)}<option value={c.id}>{c.name}</option>{/each}
-    </select>
+    {#if frozen && item.status === 'approved'}
+      <div class="row ballrow">
+        <label for="ball-{item.id}">Bola nº</label>
+        <input id="ball-{item.id}" class="ball" type="number" min="1" max={TOTAL_BALLS} bind:value={ball} onchange={changeBall} />
+      </div>
+    {/if}
     <p class="hint">
       {item.uploader_name ?? 'Anónimo'}{item.size_bytes ? ` · ${formatBytes(item.size_bytes)}` : ''}
       {#if item.clip_start != null && item.clip_end != null} · recorte {item.clip_start}–{item.clip_end} s
@@ -111,5 +123,8 @@
   blockquote { margin: 0; padding: 1rem; font-size: 1.05rem; font-style: italic; color: var(--gold-2); }
   .meta { display: grid; gap: .45rem; }
   .meta .hint { margin: 0; }
+  .ballrow label { margin: 0; }
+  .ball { width: 90px; }
+  .ballchip { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #2a1600; font-weight: 700; }
   .bad { background: rgba(255,92,108,.25); color: #ffd6da; }
 </style>

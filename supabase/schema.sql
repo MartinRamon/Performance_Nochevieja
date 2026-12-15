@@ -3,6 +3,9 @@
 -- Ejecutar completo en: Supabase > SQL Editor > New query > Run.
 -- Es idempotente en lo posible (se puede volver a ejecutar).
 -- Después: añadir el correo del administrador en public.admins (ver final).
+-- Modelo: bingo español de 90 bolas; cada elemento aprobado se asocia a un número.
+-- Si la base de datos viene de la versión con categorías, este script la migra
+-- (elimina la tabla de categorías y añade el número de bola a los elementos).
 -- =====================================================================
 
 -- ---------- Administradores ----------
@@ -30,23 +33,13 @@ create table if not exists public.events (
   frozen boolean not null default false,
   card_seed text,
   num_cards int not null default 0 check (num_cards between 0 and 999),
-  card_categories jsonb,
   settings jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now()
-);
-
-create table if not exists public.categories (
-  id uuid primary key default gen_random_uuid(),
-  event_id uuid not null references public.events(id) on delete cascade,
-  name text not null check (char_length(name) between 1 and 40),
-  sort int not null default 0,
-  unique (event_id, name)
 );
 
 create table if not exists public.items (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references public.events(id) on delete cascade,
-  category_id uuid not null references public.categories(id) on delete restrict,
   kind text not null check (kind in ('image', 'video', 'audio', 'text')),
   title text not null check (char_length(title) between 1 and 60),
   text_content text check (text_content is null or char_length(text_content) between 1 and 280),
@@ -58,6 +51,7 @@ create table if not exists public.items (
   clip_start real,
   clip_end real,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  ball_number int check (ball_number between 1 and 90),
   uploader_id uuid,
   uploader_name text check (uploader_name is null or char_length(uploader_name) <= 40),
   created_at timestamptz not null default now(),
@@ -65,7 +59,15 @@ create table if not exists public.items (
   constraint items_media_path check (kind = 'text' or storage_path is not null),
   constraint items_clip check (clip_start is null or clip_end is null or clip_end > clip_start)
 );
+-- Migración desde la versión por categorías (no hace nada en una instalación nueva).
+alter table public.items add column if not exists ball_number int check (ball_number between 1 and 90);
+alter table public.items drop column if exists category_id;
+alter table public.events drop column if exists card_categories;
+drop table if exists public.categories cascade;
+
 create index if not exists items_event_idx on public.items(event_id);
+-- Un número de bola por elemento dentro de cada evento.
+create unique index if not exists items_ball_uidx on public.items(event_id, ball_number) where ball_number is not null;
 create index if not exists items_uploader_idx on public.items(event_id, uploader_id);
 
 create table if not exists public.cards (
@@ -84,20 +86,16 @@ create table if not exists public.cards (
 -- administradores. "anon" no recibe permisos de tabla: el acceso público
 -- pasa únicamente por las funciones de más abajo. "admins" no se expone.
 grant usage on schema public to anon, authenticated;
-grant select, insert, update, delete on public.events, public.categories, public.items, public.cards to authenticated;
+grant select, insert, update, delete on public.events, public.items, public.cards to authenticated;
 revoke all on public.admins from anon, authenticated;
 
 -- ---------- RLS: acceso directo solo para administradores ----------
 alter table public.events enable row level security;
-alter table public.categories enable row level security;
 alter table public.items enable row level security;
 alter table public.cards enable row level security;
 
 drop policy if exists admin_all on public.events;
 create policy admin_all on public.events for all to authenticated
-  using (public.is_admin()) with check (public.is_admin());
-drop policy if exists admin_all on public.categories;
-create policy admin_all on public.categories for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
 drop policy if exists admin_all on public.items;
 create policy admin_all on public.items for all to authenticated
@@ -116,7 +114,7 @@ declare r jsonb;
 begin
   select jsonb_build_object(
     'slug', e.slug, 'name', e.name, 'frozen', e.frozen, 'card_seed', e.card_seed,
-    'num_cards', e.num_cards, 'card_categories', e.card_categories)
+    'num_cards', e.num_cards)
   into r from public.events e where e.slug = p_slug;
   if r is null then raise exception 'Evento no encontrado'; end if;
   return r;
@@ -133,10 +131,7 @@ begin
   return jsonb_build_object(
     'event_name', e.name,
     'uploads_open', e.uploads_open,
-    'max_clip_seconds', coalesce((e.settings ->> 'maxClipSeconds')::int, 20),
-    'categories', coalesce((
-      select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.sort, c.name)
-      from public.categories c where c.event_id = e.id), '[]'::jsonb));
+    'max_clip_seconds', coalesce((e.settings ->> 'maxClipSeconds')::int, 20));
 end $$;
 
 create or replace function public.submit_item(p_slug text, p_code text, p_item jsonb) returns uuid
@@ -155,10 +150,6 @@ begin
     raise exception 'Evento o código incorrecto';
   end if;
   if not e.uploads_open then raise exception 'La recogida de contenido está cerrada'; end if;
-  if not exists (select 1 from public.categories c
-                 where c.id = (p_item ->> 'category_id')::uuid and c.event_id = e.id) then
-    raise exception 'Categoría no válida';
-  end if;
   -- Los ficheros deben estar en la carpeta del propio usuario.
   if (v_path is not null and split_part(v_path, '/', 1) <> v_uid::text)
      or (v_thumb is not null and split_part(v_thumb, '/', 1) <> v_uid::text) then
@@ -167,9 +158,9 @@ begin
   select count(*) into v_count from public.items where event_id = e.id and uploader_id = v_uid;
   if v_count >= 50 then raise exception 'Has alcanzado el máximo de 50 envíos'; end if;
 
-  insert into public.items (event_id, category_id, kind, title, text_content, storage_path,
+  insert into public.items (event_id, kind, title, text_content, storage_path,
     thumb_path, mime, size_bytes, duration_s, clip_start, clip_end, uploader_id, uploader_name)
-  values (e.id, (p_item ->> 'category_id')::uuid, p_item ->> 'kind', p_item ->> 'title',
+  values (e.id, p_item ->> 'kind', p_item ->> 'title',
     p_item ->> 'text_content', v_path, v_thumb, p_item ->> 'mime',
     (p_item ->> 'size_bytes')::bigint, (p_item ->> 'duration_s')::real,
     (p_item ->> 'clip_start')::real, (p_item ->> 'clip_end')::real, v_uid,
@@ -196,23 +187,26 @@ begin
   return v_num;
 end $$;
 
+-- Números de bola: al generar los cartones se reparten al azar los números 1–90 entre
+-- el contenido aprobado. Después, un elemento que se aprueba recibe un número libre al
+-- azar y uno que deja de estar aprobado lo pierde (disparador de más abajo).
 create or replace function public.freeze_event(p_event_id uuid, p_num_cards int) returns void
 language plpgsql volatile security definer set search_path = public as $$
-declare v_cats jsonb; v_n int;
+declare v_n int;
 begin
   if not public.is_admin() then raise exception 'No autorizado'; end if;
   if p_num_cards < 1 or p_num_cards > 999 then raise exception 'Número de cartones no válido'; end if;
-  select jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) order by c.sort, c.name), count(*)
-    into v_cats, v_n
-    from public.categories c
-   where c.event_id = p_event_id
-     and exists (select 1 from public.items i where i.category_id = c.id and i.status = 'approved');
-  if coalesce(v_n, 0) < 15 then
-    raise exception 'Se necesitan al menos 15 categorías con contenido aprobado (hay %)', coalesce(v_n, 0);
+  select count(*) into v_n from public.items where event_id = p_event_id and status = 'approved';
+  if v_n > 90 then
+    raise exception 'Hay % elementos aprobados y solo 90 bolas: rechaza %', v_n, v_n - 90;
   end if;
-  update public.events set frozen = true, uploads_open = false, card_categories = v_cats,
-         card_seed = gen_random_uuid()::text, num_cards = p_num_cards
+  update public.events set frozen = true, card_seed = gen_random_uuid()::text, num_cards = p_num_cards
    where id = p_event_id;
+  update public.items set ball_number = null where event_id = p_event_id;
+  with b as (select g as ball, row_number() over (order by random()) as k from generate_series(1, 90) g),
+       i as (select id, row_number() over (order by random()) as k
+               from public.items where event_id = p_event_id and status = 'approved')
+  update public.items it set ball_number = b.ball from i join b using (k) where it.id = i.id;
   delete from public.cards where event_id = p_event_id;
   insert into public.cards (event_id, number) select p_event_id, g from generate_series(1, p_num_cards) g;
 end $$;
@@ -221,9 +215,55 @@ create or replace function public.unfreeze_event(p_event_id uuid) returns void
 language plpgsql volatile security definer set search_path = public as $$
 begin
   if not public.is_admin() then raise exception 'No autorizado'; end if;
-  update public.events set frozen = false, card_categories = null, card_seed = null, num_cards = 0
-   where id = p_event_id;
+  update public.events set frozen = false, card_seed = null, num_cards = 0 where id = p_event_id;
+  update public.items set ball_number = null where event_id = p_event_id;
   delete from public.cards where event_id = p_event_id;
+end $$;
+
+create or replace function public.items_ball_rules() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status <> 'approved' then
+    new.ball_number := null;
+  elsif new.ball_number is null
+        and (tg_op = 'INSERT' or old.status <> 'approved')
+        and exists (select 1 from public.events e where e.id = new.event_id and e.frozen) then
+    -- Bloquea el evento para que dos aprobaciones simultáneas no elijan el mismo número.
+    perform 1 from public.events where id = new.event_id for update;
+    select g into new.ball_number from generate_series(1, 90) g
+     where not exists (select 1 from public.items x
+                        where x.event_id = new.event_id and x.ball_number = g and x.id <> new.id)
+     order by random() limit 1;
+    if new.ball_number is null then
+      raise exception 'Ya hay 90 elementos con número de bola: rechaza alguno antes.';
+    end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists items_ball_rules on public.items;
+create trigger items_ball_rules before insert or update of status, ball_number on public.items
+  for each row execute function public.items_ball_rules();
+
+-- Reasignación manual: si el número ya lo tiene otro elemento, se intercambian.
+create or replace function public.set_ball_number(p_item_id uuid, p_ball int) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare it public.items; v_other uuid;
+begin
+  if not public.is_admin() then raise exception 'No autorizado'; end if;
+  if p_ball is null or p_ball < 1 or p_ball > 90 then raise exception 'Número de bola no válido'; end if;
+  select * into it from public.items where id = p_item_id for update;
+  if it.id is null or it.status <> 'approved' then
+    raise exception 'Solo se puede numerar contenido aprobado';
+  end if;
+  if it.ball_number = p_ball then return; end if;
+  select id into v_other from public.items
+   where event_id = it.event_id and ball_number = p_ball and id <> it.id for update;
+  update public.items set ball_number = null where id = it.id;
+  if v_other is not null then
+    -- Si el elemento no tenía número, el otro se queda sin él hasta que se le asigne uno libre.
+    update public.items set ball_number = it.ball_number where id = v_other;
+  end if;
+  update public.items set ball_number = p_ball where id = it.id;
 end $$;
 
 create or replace function public.mark_printed(p_event_id uuid, p_from int, p_to int) returns void
@@ -237,6 +277,9 @@ end $$;
 revoke all on function public.freeze_event(uuid, int) from public, anon;
 revoke all on function public.unfreeze_event(uuid) from public, anon;
 revoke all on function public.mark_printed(uuid, int, int) from public, anon;
+revoke all on function public.set_ball_number(uuid, int) from public, anon;
+grant execute on function public.set_ball_number(uuid, int) to authenticated;
+revoke all on function public.items_ball_rules() from public, anon, authenticated;
 grant execute on function public.freeze_event(uuid, int) to authenticated;
 grant execute on function public.unfreeze_event(uuid) to authenticated;
 grant execute on function public.mark_printed(uuid, int, int) to authenticated;

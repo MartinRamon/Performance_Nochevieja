@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { backend } from '../lib/backend';
-  import { CELLS, checkCard, generateCards, type Card } from '../lib/cards';
+  import { COLS, ROWS, generateCards, type Card } from '../lib/cards';
   import { burst } from '../lib/fx';
   import type { PublicEvent } from '../lib/types';
   import BingoCard from '../components/BingoCard.svelte';
@@ -13,18 +13,20 @@
   let number = $state<number | null>(null);
   let name = $state(localStorage.getItem('bingo:player') ?? '');
   let busy = $state(false);
-  let marks = $state<boolean[]>(Array(CELLS).fill(false));
+  const emptyMarks = () => Array.from({ length: ROWS }, () => Array(COLS).fill(false) as boolean[]);
+  let marks = $state<boolean[][]>(emptyMarks());
   let shout = $state<string | null>(null);
 
   const mineKey = $derived(`bingo:mycard:${slug}`);
   const marksKey = $derived(ev?.card_seed && number ? `bingo:marks:${slug}:${ev.card_seed}:${number}` : '');
-  const names = $derived(Object.fromEntries((ev?.card_categories ?? []).map((c) => [c.id, c.name])));
   const card = $derived.by((): Card | null => {
-    if (!ev?.card_seed || !ev.card_categories || !number) return null;
-    return generateCards(ev.card_categories.map((c) => c.id), ev.num_cards, ev.card_seed)[number - 1] ?? null;
+    if (!ev?.card_seed || !number || number > ev.num_cards) return null;
+    return generateCards(number, ev.card_seed)[number - 1] ?? null;
   });
   // Filas completas según lo que ha marcado el propio jugador (orientativo).
-  const myRows = $derived(card ? checkCard({ ...card, cells: card.cells.map((_, i) => String(i)) }, new Set(marks.flatMap((m, i) => (m ? [String(i)] : [])))).completeRows : []);
+  const myRows = $derived(card
+    ? card.grid.flatMap((row, r) => (row.every((n, c) => n == null || marks[r]?.[c]) ? [r] : []))
+    : []);
 
   async function load() {
     error = '';
@@ -46,7 +48,7 @@
   $effect(() => {
     if (!marksKey) return;
     const saved = JSON.parse(localStorage.getItem(marksKey) ?? 'null');
-    marks = Array.isArray(saved) && saved.length === CELLS ? saved : Array(CELLS).fill(false);
+    marks = Array.isArray(saved) && saved.length === ROWS && saved.every((r) => Array.isArray(r) && r.length === COLS) ? saved : emptyMarks();
   });
 
   async function claim(e: Event) {
@@ -65,14 +67,14 @@
     }
   }
 
-  function toggle(i: number) {
-    marks[i] = !marks[i];
+  function toggle(r: number, c: number) {
+    marks[r][c] = !marks[r][c];
     localStorage.setItem(marksKey, JSON.stringify(marks));
     navigator.vibrate?.(15);
   }
   function clearMarks() {
     if (!confirm('¿Borrar todas las marcas?')) return;
-    marks = Array(CELLS).fill(false);
+    marks = emptyMarks();
     localStorage.setItem(marksKey, JSON.stringify(marks));
   }
   function doShout(what: string) {
@@ -105,8 +107,8 @@
     </form>
   {:else if card}
     <h2 class="evname">{ev.name}</h2>
-    <BingoCard number={number} cells={card.cells} {names} marked={marks} winningRows={myRows} eventName={ev.name} interactive onToggle={toggle} />
-    <p class="hint">Toca una casilla cuando salga su categoría en la pantalla.</p>
+    <BingoCard number={number} grid={card.grid} series={card.series} marked={marks} winningRows={myRows} eventName={ev.name} interactive onToggle={toggle} />
+    <p class="hint">Toca un número cuando lo canten en la pantalla. Línea: una fila completa; bingo: los 15 números.</p>
     <div class="row shout-btns">
       <button class="pink grow" onclick={() => doShout('¡LÍNEA!')}>¡LÍNEA!</button>
       <button class="grow" onclick={() => doShout('¡BINGO!')}>¡BINGO!</button>

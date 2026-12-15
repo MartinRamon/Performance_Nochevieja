@@ -5,6 +5,7 @@ export interface EventSettings {
   imageSeconds: number; // tiempo de exposición de una imagen antes de revelar
   textSeconds: number; // tiempo de exposición de un texto
   revealSeconds: number; // tiempo que se muestra la bola revelada
+  numberSeconds: number; // tiempo que se muestra una bola sin contenido asignado
   countdownSeconds: number; // cuenta atrás antes de cada bola
   maxClipSeconds: number; // duración máxima de un clip de vídeo/audio
   autoAdvance: boolean; // avance automático (modo mixto: se puede pausar)
@@ -14,20 +15,11 @@ export const DEFAULT_SETTINGS: EventSettings = {
   imageSeconds: 10,
   textSeconds: 10,
   revealSeconds: 6,
+  numberSeconds: 4,
   countdownSeconds: 3,
   maxClipSeconds: 20,
   autoAdvance: true,
 };
-
-export interface CategoryRef {
-  id: string;
-  name: string;
-}
-
-export interface Category extends CategoryRef {
-  event_id: string;
-  sort: number;
-}
 
 export interface BingoEvent {
   id: string;
@@ -38,7 +30,6 @@ export interface BingoEvent {
   frozen: boolean;
   card_seed: string | null;
   num_cards: number;
-  card_categories: CategoryRef[] | null; // instantánea al congelar
   settings: EventSettings;
   created_at: string;
 }
@@ -46,9 +37,9 @@ export interface BingoEvent {
 export interface Item {
   id: string;
   event_id: string;
-  category_id: string;
   kind: ItemKind;
-  title: string; // título corto de la bola (oculto hasta el revelado)
+  title: string; // título corto (oculto hasta el revelado)
+  ball_number: number | null; // 1..90; se asigna al azar al generar los cartones
   text_content: string | null;
   storage_path: string | null;
   thumb_path: string | null;
@@ -68,13 +59,11 @@ export interface PublicEvent {
   frozen: boolean;
   card_seed: string | null;
   num_cards: number;
-  card_categories: CategoryRef[] | null;
 }
 
 export interface UploadContext {
   event_name: string;
   uploads_open: boolean;
-  categories: CategoryRef[];
   max_clip_seconds: number;
 }
 
@@ -86,7 +75,6 @@ export interface CardRow {
 }
 
 export interface NewItem {
-  category_id: string;
   kind: ItemKind;
   title: string;
   text_content: string | null;
@@ -100,5 +88,5 @@ export interface NewItem {
   uploader_name: string | null;
 }
 
-export type ItemPatch = Partial<Pick<Item, 'status' | 'category_id' | 'title' | 'clip_start' | 'clip_end' | 'text_content'>>;
+export type ItemPatch = Partial<Pick<Item, 'status' | 'title' | 'clip_start' | 'clip_end' | 'text_content'>>;
 export type EventPatch = Partial<Pick<BingoEvent, 'name' | 'upload_code' | 'uploads_open' | 'settings'>>;

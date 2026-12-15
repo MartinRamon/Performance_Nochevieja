@@ -1,5 +1,5 @@
 import type {
-  BingoEvent, CardRow, Category, EventPatch, Item, ItemPatch, NewItem, PublicEvent, UploadContext,
+  BingoEvent, CardRow, EventPatch, Item, ItemPatch, NewItem, PublicEvent, UploadContext,
 } from '../types';
 
 /** Límite por fichero del plan gratuito de Supabase (50 MB). */
@@ -16,18 +16,18 @@ export interface Backend {
   createEvent(name: string, slug: string): Promise<BingoEvent>;
   getEvent(slug: string): Promise<BingoEvent>;
   updateEvent(id: string, patch: EventPatch): Promise<void>;
-  listCategories(eventId: string): Promise<Category[]>;
-  addCategory(eventId: string, name: string): Promise<void>;
-  renameCategory(id: string, name: string): Promise<void>;
-  deleteCategory(id: string): Promise<void>;
   listItems(eventId: string): Promise<Item[]>;
+  /** Al dejar de estar aprobado, el elemento pierde su número de bola; si se aprueba con
+   * los cartones ya generados, recibe un número libre al azar. */
   updateItem(id: string, patch: ItemPatch): Promise<void>;
+  /** Reasigna el número de bola de un elemento aprobado; si lo tenía otro, se intercambian. */
+  setBallNumber(itemId: string, ball: number): Promise<void>;
   deleteItem(id: string): Promise<void>;
   /** URL reproducible (firmada o local) para previsualizar en moderación. */
   mediaUrl(path: string): Promise<string>;
   /** Descarga completa del fichero (precarga del bombo). */
   downloadMedia(path: string): Promise<Blob>;
-  /** Congela categorías (las que tienen contenido aprobado), crea semilla y cartones. */
+  /** Crea semilla y cartones y reparte al azar los números 1–90 entre el contenido aprobado. */
   freezeEvent(eventId: string, numCards: number): Promise<void>;
   unfreezeEvent(eventId: string): Promise<void>;
   listCards(eventId: string): Promise<CardRow[]>;

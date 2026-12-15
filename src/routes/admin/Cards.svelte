@@ -1,15 +1,16 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { backend } from '../../lib/backend';
-  import { CELLS, RECOMMENDED_CATEGORIES, generateCards } from '../../lib/cards';
+  import { CARDS_PER_SERIES, TOTAL_BALLS, generateCards } from '../../lib/cards';
   import { absoluteUrl, href } from '../../lib/router.svelte';
-  import type { BingoEvent, CardRow, Category, Item } from '../../lib/types';
+  import type { BingoEvent, CardRow, Item } from '../../lib/types';
   import Qr from '../../components/Qr.svelte';
   import BingoCard from '../../components/BingoCard.svelte';
 
-  let { event, categories, items, reload }: { event: BingoEvent; categories: Category[]; items: Item[]; reload: () => Promise<void> } = $props();
+  let { event, items, reload }: { event: BingoEvent; items: Item[]; reload: () => Promise<void> } = $props();
 
   let numCards = $state(untrack(() => Math.max(event.num_cards, 30)));
+  const kindIcon: Record<string, string> = { image: '🖼️', video: '🎬', audio: '🎵', text: '💬' };
   let error = $state('');
   let busy = $state(false);
   let rows = $state<CardRow[]>([]);
@@ -17,13 +18,11 @@
   let printTo = $state(10);
   let previewN = $state(1);
 
-  const approvedCats = $derived(new Set(items.filter((i) => i.status === 'approved').map((i) => i.category_id)));
-  const valid = $derived(categories.filter((c) => approvedCats.has(c.id)));
-  const excluded = $derived(categories.filter((c) => !approvedCats.has(c.id)));
+  const approved = $derived(items.filter((i) => i.status === 'approved'));
+  const byBall = $derived(new Map(approved.filter((i) => i.ball_number != null).map((i) => [i.ball_number!, i])));
+  const withoutBall = $derived(approved.filter((i) => i.ball_number == null));
   const playerUrl = $derived(absoluteUrl(href(['carton', event.slug])));
-  const names = $derived(Object.fromEntries((event.card_categories ?? []).map((c) => [c.id, c.name])));
-  const cards = $derived(event.frozen && event.card_categories && event.card_seed
-    ? generateCards(event.card_categories.map((c) => c.id), event.num_cards, event.card_seed) : []);
+  const cards = $derived(event.frozen && event.card_seed && event.num_cards ? generateCards(event.num_cards, event.card_seed) : []);
   const stats = $derived({
     digital: rows.filter((r) => r.channel === 'digital').length,
     printed: rows.filter((r) => r.channel === 'impreso').length,
@@ -45,11 +44,11 @@
     try { await fn(); await reload(); } catch (e) { error = (e as Error).message; } finally { busy = false; }
   }
   function freeze() {
-    if (!confirm(`Se cerrará la recogida de contenido y se generarán ${numCards} cartones con ${valid.length} categorías. ¿Continuar?`)) return;
+    if (!confirm(`Se generarán ${numCards} cartones y se repartirán al azar ${approved.length} elementos aprobados entre los números del 1 al ${TOTAL_BALLS}. ¿Continuar?`)) return;
     run(() => backend.freezeEvent(event.id, numCards));
   }
   function unfreeze() {
-    if (!confirm('Se borrarán los cartones actuales. Los cartones ya impresos o repartidos dejarán de ser válidos. ¿Continuar?')) return;
+    if (!confirm('Se borrarán los cartones actuales y la asignación de números. Los cartones ya impresos o repartidos dejarán de ser válidos. ¿Continuar?')) return;
     run(() => backend.unfreezeEvent(event.id));
   }
   async function print() {
@@ -65,27 +64,29 @@
 {#if !event.frozen}
   <section class="card-panel">
     <h3>Generar cartones</h3>
-    <p>Categorías con contenido aprobado: <strong class:low={valid.length < CELLS}>{valid.length}</strong>
-      (mínimo {CELLS}, recomendado ≥ {RECOMMENDED_CATEGORIES}).</p>
-    {#if valid.length < CELLS}
-      <p class="error">Faltan {CELLS - valid.length} categorías con contenido aprobado.</p>
-    {:else if valid.length < RECOMMENDED_CATEGORIES}
-      <p class="warn">Con {valid.length} categorías los cartones se parecerán mucho entre sí y serán frecuentes los empates (simulación: con 20 categorías y 20 jugadores, ~50 % de los bingos con empate; con 30, ~32 %; con 40, ~23 %).</p>
+    <p>Bingo español de {TOTAL_BALLS} bolas: cartones de 3 filas × 9 columnas con 15 números, en series de {CARDS_PER_SERIES}
+      cartones que entre todos llevan del 1 al {TOTAL_BALLS} sin repetir.</p>
+    <p>Contenido aprobado: <strong class:low={approved.length > TOTAL_BALLS}>{approved.length}</strong> de {TOTAL_BALLS} bolas.
+      {#if approved.length <= TOTAL_BALLS}Las {TOTAL_BALLS - approved.length} bolas restantes se cantarán solo con el número.{/if}</p>
+    {#if approved.length > TOTAL_BALLS}
+      <p class="error">Sobran {approved.length - TOTAL_BALLS} elementos aprobados: rechaza alguno en Moderación.</p>
     {/if}
-    {#if excluded.length}<p class="hint">Quedan fuera (sin contenido aprobado): {excluded.map((c) => c.name).join(', ')}.</p>{/if}
     <label for="nc">Número de cartones (impresos + digitales)</label>
     <input id="nc" type="number" min="1" max="999" bind:value={numCards} style="max-width:160px" />
-    <p class="hint">Al generar se cierra la recogida y se fija el conjunto de categorías. El contenido aprobado después seguirá saliendo en el bombo si su categoría está en los cartones.</p>
-    <button disabled={busy || valid.length < CELLS} onclick={freeze}>Generar cartones</button>
+    <p class="hint">Al generar, los elementos aprobados reciben un número al azar (se puede cambiar después en Moderación).
+      Lo que se apruebe más tarde recibirá un número libre al azar; lo que se rechace dejará libre el suyo.
+      Recomendado: múltiplos de {CARDS_PER_SERIES} para imprimir series completas.</p>
+    <button disabled={busy || approved.length > TOTAL_BALLS} onclick={freeze}>Generar cartones</button>
   </section>
 {:else}
   <div class="grid2">
     <section class="card-panel">
       <h3>Cartones generados</h3>
-      <p>{event.num_cards} cartones · {event.card_categories?.length} categorías</p>
+      <p>{event.num_cards} cartones ({Math.ceil(event.num_cards / CARDS_PER_SERIES)} series) · {byBall.size} de {TOTAL_BALLS} bolas con contenido</p>
+      {#if withoutBall.length}<p class="warn">{withoutBall.length} elementos aprobados sin número (no quedan bolas libres).</p>{/if}
       <p><span class="chip">📱 Digitales: {stats.digital}</span> <span class="chip">🖨️ Impresos: {stats.printed}</span> <span class="chip">Libres: {stats.free}</span></p>
       <h4>Imprimir</h4>
-      <p class="hint">Los cartones impresos se reservan para que no se asignen a un móvil.</p>
+      <p class="hint">Los cartones impresos se reservan para que no se asignen a un móvil. Se imprimen 6 por hoja A4.</p>
       <div class="row">
         <label for="pf">Del</label><input id="pf" type="number" min="1" max={event.num_cards} bind:value={printFrom} style="width:90px" />
         <label for="pt">al</label><input id="pt" type="number" min="1" max={event.num_cards} bind:value={printTo} style="width:90px" />
@@ -104,7 +105,7 @@
       <h3>Vista previa</h3>
       <div class="row"><label for="pn">Cartón nº</label><input id="pn" type="number" min="1" max={event.num_cards} bind:value={previewN} style="width:100px" /></div>
       {#if cards[previewN - 1]}
-        <div style="margin-top:1rem"><BingoCard number={previewN} cells={cards[previewN - 1].cells} {names} eventName={event.name} /></div>
+        <div style="margin-top:1rem"><BingoCard number={previewN} grid={cards[previewN - 1].grid} series={cards[previewN - 1].series} eventName={event.name} /></div>
       {/if}
       <h4>Asignaciones</h4>
       <div class="assign">
@@ -114,6 +115,18 @@
       </div>
     </section>
   </div>
+  <section class="card-panel balls">
+    <h3>Bolas y contenido</h3>
+    <p class="hint">Números con contenido asignado (pasa el ratón para ver el título). Para cambiar un número, ve a Moderación.</p>
+    <div class="ballgrid">
+      {#each Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1) as n (n)}
+        {@const it = byBall.get(n)}
+        <div class="b" class:has={!!it} title={it ? `${n} · ${it.title}` : `${n} · solo número`}>
+          <span class="bn">{n}</span>{#if it}<span class="bk">{kindIcon[it.kind]}</span>{/if}
+        </div>
+      {/each}
+    </div>
+  </section>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}
 
@@ -122,5 +135,10 @@
   .low { color: var(--red); }
   .row label { margin: 0; }
   hr { border: 0; border-top: 1px solid var(--border); margin: 1.2rem 0; }
+  .balls { margin-top: 1rem; }
+  .ballgrid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; max-width: 640px; }
+  .b { display: flex; gap: .2rem; align-items: center; justify-content: center; padding: .3rem 0; border-radius: 8px; background: var(--surface); color: var(--text-dim); font-size: .85rem; }
+  .b.has { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #2a1600; font-weight: 700; }
+  .bk { font-size: .75rem; }
   .assign { max-height: 240px; overflow: auto; display: grid; gap: .2rem; font-size: .9em; }
 </style>

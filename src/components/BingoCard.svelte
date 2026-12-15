@@ -1,72 +1,97 @@
 <script lang="ts">
-  import { COLS } from '../lib/cards';
+  import { COLS, type Cell } from '../lib/cards';
 
   interface Props {
     number: number;
-    cells: string[]; // ids de categoría
-    names: Record<string, string>; // id -> nombre
-    marked?: boolean[];
+    grid: Cell[][]; // 3 × 9; null = hueco
+    series?: number;
+    marked?: boolean[][];
     winningRows?: number[];
     eventName?: string;
     interactive?: boolean;
-    onToggle?: (i: number) => void;
+    onToggle?: (row: number, col: number) => void;
     variant?: 'screen' | 'print';
+    /** Número recién cantado, para resaltarlo (verificación en el bombo). */
+    highlight?: number | null;
   }
-  let { number, cells, names, marked = [], winningRows = [], eventName = '', interactive = false, onToggle, variant = 'screen' }: Props = $props();
+  let {
+    number, grid, series, marked = [], winningRows = [], eventName = '', interactive = false, onToggle,
+    variant = 'screen', highlight = null,
+  }: Props = $props();
 </script>
 
 <div class="card {variant}">
   <header>
     <span class="title">{eventName || 'Bingo'}</span>
+    {#if series}<span class="series">Serie {series}</span>{/if}
     <span class="num">Nº {String(number).padStart(3, '0')}</span>
   </header>
   <div class="grid" style="--cols:{COLS}">
-    {#each cells as c, i (i)}
-      {@const row = Math.floor(i / COLS)}
-      <button
-        type="button"
-        class="cell"
-        class:marked={marked[i]}
-        class:win={winningRows.includes(row)}
-        disabled={!interactive}
-        onclick={() => onToggle?.(i)}
-        aria-pressed={marked[i] ?? false}
-      >
-        <span class="name">{names[c] ?? '¿?'}</span>
-        {#if marked[i]}<span class="stamp" aria-hidden="true"></span>{/if}
-      </button>
+    {#each grid as row, r (r)}
+      {#each row as n, c (c)}
+        {#if n == null}
+          <div class="cell empty" aria-hidden="true"></div>
+        {:else}
+          <button
+            type="button"
+            class="cell"
+            class:marked={marked[r]?.[c]}
+            class:win={winningRows.includes(r)}
+            class:hl={highlight === n}
+            disabled={!interactive}
+            onclick={() => onToggle?.(r, c)}
+            aria-pressed={marked[r]?.[c] ?? false}
+            aria-label={`Número ${n}`}
+          >
+            <span class="n">{n}</span>
+            {#if marked[r]?.[c]}<span class="stamp" aria-hidden="true"></span>{/if}
+          </button>
+        {/if}
+      {/each}
     {/each}
   </div>
 </div>
 
 <style>
   .card {
-    background: linear-gradient(180deg, #fffaf0, #fff1cc); color: #2a1236; border-radius: 16px; padding: .6rem;
+    background: linear-gradient(180deg, #fffaf0, #fff1cc); color: #2a1236; border-radius: 14px; padding: .5rem;
     box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 0 4px var(--gold);
   }
-  header { display: flex; justify-content: space-between; align-items: center; padding: .1rem .4rem .5rem; }
-  .title { font-family: var(--font-display); font-size: .95rem; color: #7a1f5c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  header { display: flex; gap: .5rem; align-items: center; padding: .1rem .3rem .45rem; }
+  .title { flex: 1; font-family: var(--font-display); font-size: .95rem; color: #7a1f5c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .series { font-size: .75rem; color: #7a1f5c; opacity: .8; flex: none; }
   .num { font-family: var(--font-display); color: #fff; background: #7a1f5c; border-radius: 999px; padding: .1em .7em; font-size: .9rem; flex: none; }
-  .grid { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 5px; }
+  .grid { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 3px; }
   .cell {
-    all: unset; position: relative; aspect-ratio: 1 / 0.85; display: grid; place-items: center; text-align: center;
-    background: #fff; border: 2px solid #e6c56a; border-radius: 10px; padding: 3px; overflow: hidden;
-    font-weight: 600; line-height: 1.1; font-size: clamp(.62rem, 2.9vw, 1rem); word-break: break-word; hyphens: auto;
+    all: unset; position: relative; aspect-ratio: 1 / 1.15; display: grid; place-items: center; text-align: center;
+    background: #fff; border: 2px solid #e6c56a; border-radius: 7px; overflow: hidden;
+    font-family: var(--font-display); font-size: clamp(.95rem, 4.6vw, 1.7rem); line-height: 1; color: #2a1236;
     transition: transform .1s;
   }
-  .cell:not(:disabled) { cursor: pointer; }
-  .cell:not(:disabled):active { transform: scale(.94); }
+  .cell.empty {
+    border-color: transparent;
+    background: repeating-linear-gradient(45deg, #7a1f5c 0 6px, #8d2a6d 6px 12px);
+    opacity: .9;
+  }
+  .cell:not(:disabled):not(.empty) { cursor: pointer; }
+  .cell:not(:disabled):active { transform: scale(.92); }
+  .cell.marked { background: #ffd9ec; border-color: var(--pink); color: #7a1f5c; }
   .cell.win { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
-  .name { position: relative; z-index: 1; }
+  .cell.hl { outline: 3px solid var(--gold-3, #c98a00); outline-offset: -3px; }
+  .n { position: relative; z-index: 1; }
   .stamp {
-    position: absolute; inset: 8%; border-radius: 50%; z-index: 0;
-    background: radial-gradient(circle, rgba(255,79,163,.55), rgba(255,79,163,.35) 60%, rgba(255,79,163,0) 72%);
+    position: absolute; inset: 6%; border-radius: 50%; z-index: 0;
+    background: radial-gradient(circle, rgba(255,79,163,.6), rgba(255,79,163,.4) 60%, rgba(255,79,163,0) 72%);
     animation: stamp .25s ease-out;
   }
   @keyframes stamp { from { transform: scale(1.8); opacity: 0; } }
 
-  .card.print { box-shadow: none; border: 2px solid #7a1f5c; background: #fff; break-inside: avoid; }
-  .card.print { padding: 2mm; }
-  .card.print header { padding: 0 1mm 1.5mm; }
-  .card.print .cell { aspect-ratio: auto; height: 12mm; font-size: 9pt; border: 1.5px solid #7a1f5c; }
+  .card.print { box-shadow: none; border: 2px solid #7a1f5c; background: #fff; break-inside: avoid; padding: 1.5mm; border-radius: 3mm; }
+  .card.print header { padding: 0 1mm 1mm; }
+  .card.print .title { font-size: 9pt; }
+  .card.print .num { font-size: 9pt; }
+  .card.print .series { font-size: 7pt; }
+  .card.print .grid { gap: .6mm; }
+  .card.print .cell { aspect-ratio: auto; height: 10mm; font-size: 15pt; border: 1.2px solid #7a1f5c; border-radius: 1.5mm; }
+  .card.print .cell.empty { background: #e9d3e2; border-color: #e9d3e2; }
 </style>

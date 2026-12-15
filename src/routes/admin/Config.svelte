@@ -25,6 +25,7 @@
     ['textSeconds', 'Tiempo para adivinar un texto (s)', 3, 60],
     ['maxClipSeconds', 'Duración máxima de clip de vídeo/audio (s)', 5, 60],
     ['revealSeconds', 'Tiempo mostrando la solución (s)', 2, 30],
+    ['numberSeconds', 'Tiempo de una bola sin contenido (s)', 2, 20],
   ];
 </script>
 

@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
   import { backend } from '../lib/backend';
-  import { checkCard, generateCards } from '../lib/cards';
+  import { TOTAL_BALLS, checkCard, generateCards } from '../lib/cards';
   import { fireworks, burst } from '../lib/fx';
-  import { loadGame, newGame, saveGame, type GameState } from '../lib/game';
+  import { drawnNumbers, loadGame, newGame, saveGame, type GameState } from '../lib/game';
   import { preloadItems, type LoadedItem } from '../lib/preload';
   import { href } from '../lib/router.svelte';
   import type { BingoEvent, CardRow, Item } from '../lib/types';
@@ -25,8 +25,6 @@
   let needsGesture = $state(false);
   let count = $state(0);
   let tProgress = $state(0);
-  let lastWasNew = $state(false);
-  let replaying = false;
   let mediaEl = $state<HTMLMediaElement | null>(null);
   let cardRows = $state<CardRow[]>([]);
   let verifyOpen = $state(false);
@@ -36,16 +34,21 @@
   let showControls = $state(true);
   let hideControlsTimer: ReturnType<typeof setTimeout> | undefined;
 
+  const ALL_BALLS = Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
   const settings = $derived(event!.settings);
-  const catNames = $derived(Object.fromEntries((event?.card_categories ?? []).map((c) => [c.id, c.name])));
-  const current = $derived(g && g.index > 0 ? (loaded.get(g.order[g.index - 1]) ?? null) : null);
-  const drawnSet = $derived(new Set(g?.drawnCategories ?? []));
-  const cards = $derived(event?.card_seed && event.card_categories
-    ? generateCards(event.card_categories.map((c) => c.id), event.num_cards, event.card_seed) : []);
+  /** Contenido de cada número de bola. */
+  const byBall = $derived(new Map([...loaded.values()].filter((l) => l.item.ball_number != null).map((l) => [l.item.ball_number!, l])));
+  const currentBall = $derived(g && g.index > 0 ? g.order[g.index - 1] : null);
+  const current = $derived(currentBall != null ? (byBall.get(currentBall) ?? null) : null);
+  const drawn = $derived(drawnNumbers(g));
+  const drawnSet = $derived(new Set(drawn));
+  const cards = $derived(event?.card_seed && event.num_cards ? generateCards(event.num_cards, event.card_seed) : []);
   const playingFor = $derived(g && g.lineWinners.length ? 'BINGO' : 'LÍNEA');
   const isAV = $derived(!!current && (current.item.kind === 'video' || current.item.kind === 'audio') && current.playable && !!current.mediaUrl);
   const unplayable = $derived([...loaded.values()].filter((l) => !l.playable));
-  const history = $derived(g ? g.order.slice(0, g.index).reverse().slice(0, 8).map((id) => loaded.get(id)).filter(Boolean) as LoadedItem[] : []);
+  /** El contenido de la bola actual no se desvela hasta el final de la reproducción. */
+  const hidingCurrent = $derived(phase === 'extract' || phase === 'play' || phase === 'countdown');
+  const history = $derived(drawn.slice().reverse().slice(0, 8));
 
   // ---------- temporizador pausable ----------
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -95,17 +98,17 @@
       offlineNote = 'Sin conexión: usando la última copia guardada del evento.';
     }
     if (!event!.frozen || !event!.card_seed) { phase = 'error'; errorMsg = 'Primero hay que generar los cartones.'; return; }
-    const cats = new Set(event!.card_categories!.map((c) => c.id));
-    const balls = items!.filter((i) => i.status === 'approved' && cats.has(i.category_id));
-    if (!balls.length) { phase = 'error'; errorMsg = 'No hay contenido aprobado.'; return; }
-    loaded = await preloadItems(backend, balls, (done, t) => (progress = { done, total: t }));
+    const withContent = items!.filter((i) => i.status === 'approved' && i.ball_number != null);
+    loaded = await preloadItems(backend, withContent, (done, t) => (progress = { done, total: t }));
     g = loadGame(slug, event!.card_seed!);
     phase = 'ready';
   }
 
   // ---------- flujo de la partida ----------
+  // cuenta atrás → extracción (se canta el número: es cuando se marca) →
+  //   con contenido: reproducción → revelado del título;  sin contenido: solo el número.
   async function begin() {
-    if (!g) { g = newGame(slug, event!.card_seed!, [...loaded.keys()]); persist(); }
+    if (!g) { g = newGame(slug, event!.card_seed!); persist(); }
     try { await (navigator as any).wakeLock?.request('screen'); } catch { /* opcional */ }
     if (g.bingoWinners.length || g.index >= g.order.length) { phase = 'finished'; return; }
     nextBall();
@@ -126,12 +129,26 @@
     g!.index++;
     persist();
     phase = 'extract';
-    startTimer(1800, play);
+    burst(0.3);
+    startTimer(current ? 2600 : 1800, afterExtract);
+  }
+  function afterExtract() {
+    if (current) play();
+    else showNumberOnly();
+  }
+  function showNumberOnly() {
+    clearTimer();
+    phase = 'reveal';
+    scheduleNext(settings.numberSeconds);
+  }
+  function scheduleNext(secs: number) {
+    if (g!.index >= g!.order.length) startTimer(secs * 1000, () => (phase = 'finished'));
+    else if (settings.autoAdvance) startTimer(secs * 1000, nextBall);
   }
   async function play() {
     phase = 'play';
     const li = current;
-    if (!li) { reveal(); return; }
+    if (!li) { showNumberOnly(); return; }
     if (isAV) {
       clearTimer();
       await tick();
@@ -166,22 +183,13 @@
     if (phase !== 'play' || !g || !current) return;
     clearTimer();
     mediaEl?.pause();
-    const cat = current.item.category_id;
-    if (!replaying) {
-      lastWasNew = !g.drawnCategories.includes(cat);
-      if (lastWasNew) g.drawnCategories = [...g.drawnCategories, cat];
-      persist();
-    }
-    replaying = false;
     phase = 'reveal';
-    if (lastWasNew) burst(0.35);
-    if (g.index >= g.order.length) startTimer(settings.revealSeconds * 1000, () => (phase = 'finished'));
-    else if (settings.autoAdvance) startTimer(settings.revealSeconds * 1000, nextBall);
+    burst(0.35);
+    scheduleNext(settings.revealSeconds);
   }
   function replay() {
     if (!current || !(phase === 'reveal' || phase === 'play' || phase === 'finished')) return;
     clearTimer();
-    replaying = true;
     play();
   }
   function skip() {
@@ -189,7 +197,7 @@
     if (paused) togglePause();
     if (phase === 'ready') begin();
     else if (phase === 'countdown') { clearTimer(); extract(); }
-    else if (phase === 'extract') { clearTimer(); play(); }
+    else if (phase === 'extract') { clearTimer(); afterExtract(); }
     else if (phase === 'play') reveal();
     else if (phase === 'reveal') { clearTimer(); nextBall(); }
   }
@@ -290,7 +298,7 @@
       <div class="center">
         <h1 class="big">{event?.name}</h1>
         <Drum size={240} />
-        <p>{loaded.size} bolas listas · {event?.card_categories?.length} categorías · {event?.num_cards} cartones</p>
+        <p>{TOTAL_BALLS} bolas · {byBall.size} con contenido · {event?.num_cards} cartones</p>
         {#if offlineNote}<p class="warn">{offlineNote}</p>{/if}
         {#if unplayable.length}
           <p class="warn">{unplayable.length} elementos no se pueden reproducir en este navegador; se mostrará su miniatura y su título.</p>
@@ -307,13 +315,13 @@
         <Drum spinning size={260} />
         {#key count}<div class="count">{count}</div>{/key}
       </div>
-    {:else if phase === 'extract'}
+    {:else if phase === 'extract' && currentBall != null}
       <div class="center">
-        <Drum spinning size={200} />
-        <div class="pop"><Ball number={g!.index} size={190} /></div>
-        <h2 class="ballno">Bola {g!.index}</h2>
+        <div class="pop"><Ball number={currentBall} size={280} /></div>
+        <h2 class="ballno">¡El {currentBall}!</h2>
+        <p class="hint big-hint">{current ? 'Marcadlo… y atentos a la pantalla' : '¡A marcar!'}</p>
       </div>
-    {:else if phase === 'play' && current}
+    {:else if phase === 'play' && current && currentBall != null}
       <div class="media">
         {#if isAV && current.item.kind === 'video'}
           <!-- svelte-ignore a11y_media_has_caption -->
@@ -321,7 +329,7 @@
         {:else if isAV}
           <audio bind:this={mediaEl} src={current.mediaUrl} preload="auto" ontimeupdate={onMediaTime} onended={reveal}></audio>
           <div class="eq" aria-hidden="true">{#each Array(9) as _, i (i)}<span style="--i:{i}"></span>{/each}</div>
-          <p class="question">🎵 ¿Qué categoría es?</p>
+          <p class="question">🎵 ¿Qué suena?</p>
         {:else if current.item.kind === 'text'}
           <blockquote class="quote">“{current.item.text_content}”</blockquote>
         {:else if current.mediaUrl || current.thumbUrl}
@@ -331,14 +339,20 @@
           <p class="question">🎬 (sin vista previa)</p>
         {/if}
         <div class="progress"><div style="width:{tProgress * 100}%"></div></div>
-        <span class="ask">¿Qué categoría es?</span>
+        <div class="corner"><Ball number={currentBall} size={110} /></div>
+        <span class="ask">¿Sabes qué es?</span>
       </div>
-    {:else if (phase === 'reveal' || phase === 'finished') && current && !(phase === 'finished' && g?.bingoWinners.length)}
+    {:else if (phase === 'reveal' || phase === 'finished') && currentBall != null && !(phase === 'finished' && g?.bingoWinners.length)}
       <div class="center reveal">
-        <div class="pop"><Ball number={g!.index} thumbUrl={current.thumbUrl} size={230} /></div>
-        <h2 class="title">{current.item.title}</h2>
-        <div class="cat" class:new={lastWasNew}>{catNames[current.item.category_id]}</div>
-        <p class="hint">{lastWasNew ? '¡Marcad esta casilla!' : 'Categoría ya cantada'}{current.item.uploader_name ? ` · subido por ${current.item.uploader_name}` : ''}</p>
+        {#if current}
+          <div class="pop"><Ball number={currentBall} thumbUrl={current.thumbUrl} size={230} /></div>
+          {#if current.thumbUrl}<div class="bignum">{currentBall}</div>{/if}
+          <h2 class="title">{current.item.title}</h2>
+          {#if current.item.uploader_name}<p class="hint">Subido por {current.item.uploader_name}</p>{/if}
+        {:else}
+          <div class="pop"><Ball number={currentBall} size={300} /></div>
+          <h2 class="ballno">¡El {currentBall}!</h2>
+        {/if}
         {#if phase === 'reveal' && !settings.autoAdvance}<button onclick={nextBall}>Siguiente bola →</button>{/if}
         {#if phase === 'finished'}<p class="warn">Se han acabado las bolas.</p>{/if}
       </div>
@@ -360,7 +374,7 @@
       <div class="controls" class:visible={showControls || paused}>
         <button class="secondary small" onclick={togglePause} title="Espacio">{paused ? '▶ Continuar' : '⏸ Pausa'}</button>
         <button class="secondary small" onclick={skip} title="→">⏭ Siguiente</button>
-        <button class="secondary small" onclick={replay} title="R">🔁 Repetir</button>
+        <button class="secondary small" onclick={replay} title="R" disabled={!current}>🔁 Repetir</button>
         <button class="pink small" onclick={openVerify} title="V">✅ Comprobar cartón</button>
         <button class="secondary small" onclick={fullscreen} title="F">⛶</button>
       </div>
@@ -368,19 +382,21 @@
   </section>
 
   <aside class="side">
-    <h3>Categorías cantadas <span class="chip">{drawnSet.size} / {event?.card_categories?.length ?? 0}</span></h3>
+    <h3>Tablero <span class="chip">{drawn.length} / {TOTAL_BALLS}</span></h3>
     <div class="board">
-      {#each event?.card_categories ?? [] as c (c.id)}
-        <div class="cell" class:on={drawnSet.has(c.id)} class:just={phase === 'reveal' && lastWasNew && current?.item.category_id === c.id}>{c.name}</div>
+      {#each ALL_BALLS as n (n)}
+        <div class="cell" class:on={drawnSet.has(n)} class:just={n === currentBall && phase !== 'finished'}>{n}</div>
       {/each}
     </div>
     {#if history.length}
       <h3>Últimas bolas</h3>
       <div class="history">
-        {#each history as h, i (h.item.id)}
-          <div class="hist" class:hidden-ans={i === 0 && (phase === 'play' || phase === 'extract')}>
-            <Ball number={g!.index - i} thumbUrl={i === 0 && (phase === 'play' || phase === 'extract') ? null : h.thumbUrl} size={54} />
-            <span>{i === 0 && (phase === 'play' || phase === 'extract') ? '…' : catNames[h.item.category_id]}</span>
+        {#each history as n, i (n)}
+          {@const li = byBall.get(n)}
+          {@const hide = i === 0 && hidingCurrent}
+          <div class="hist">
+            <Ball number={n} thumbUrl={hide ? null : (li?.thumbUrl ?? null)} size={54} />
+            <span>{hide ? (li ? '…' : '') : (li?.item.title ?? '')}</span>
           </div>
         {/each}
       </div>
@@ -399,7 +415,7 @@
         {#if vRow}<span class="chip">{vRow.channel === 'impreso' ? '🖨️ Impreso' : vRow.channel === 'digital' ? `📱 ${vRow.player_name ?? 'Digital'}` : 'Sin asignar'}</span>{/if}
       </div>
       {#if vCard && vCheck}
-        <div class="vcard"><BingoCard number={vCard.number} cells={vCard.cells} names={catNames} marked={vCheck.marked} winningRows={vCheck.completeRows} eventName={event?.name} /></div>
+        <div class="vcard"><BingoCard number={vCard.number} grid={vCard.grid} series={vCard.series} marked={vCheck.marked} winningRows={vCheck.completeRows} eventName={event?.name} highlight={currentBall} /></div>
         {#if playingFor === 'LÍNEA'}
           {#if vCheck.line}
             <p class="ok big-msg">✓ Línea correcta (fila {vCheck.completeRows.map((r) => r + 1).join(', ')})</p>
@@ -409,7 +425,7 @@
           {#if vCheck.bingo}
             <p class="ok big-msg">✓ ¡Bingo correcto!</p>
             <button onclick={() => award('bingo')}>Dar bingo por bueno 🎆</button>
-          {:else}<p class="error big-msg">✕ Faltan {vCheck.missing} casillas</p>{/if}
+          {:else}<p class="error big-msg">✕ Faltan {vCheck.missing} números</p>{/if}
         {/if}
       {:else if verifyN}
         <p class="error">No existe el cartón nº {verifyN}.</p>
@@ -441,7 +457,10 @@
   @keyframes countpop { from { transform: scale(2.2); opacity: 0; } 40% { transform: scale(1); opacity: 1; } to { transform: scale(.85); opacity: .2; } }
   .pop { animation: pop .9s cubic-bezier(.2, 1.6, .4, 1) both; }
   @keyframes pop { from { transform: translateY(-120px) scale(.2) rotate(-200deg); opacity: 0; } to { transform: none; opacity: 1; } }
-  .ballno { font-size: 2.4rem; color: var(--gold-2); animation: fadeup .6s .5s both; }
+  .ballno { font-size: clamp(2.6rem, 6vw, 5rem); margin: 0; color: var(--gold-2); animation: fadeup .6s .5s both; }
+  .big-hint { font-size: 1.4rem; animation: fadeup .6s .8s both; }
+  .bignum { font-family: var(--font-display); font-size: clamp(3rem, 8vw, 6rem); line-height: 1; color: var(--gold); text-shadow: 0 0 30px rgba(247,201,72,.6); animation: fadeup .6s .2s both; }
+  .corner { position: absolute; top: 4.5rem; left: 1.5rem; z-index: 2; }
   @keyframes fadeup { from { transform: translateY(20px); opacity: 0; } }
 
   .media { position: absolute; inset: 0; display: grid; place-items: center; background: #000; }
@@ -468,11 +487,6 @@
   .floating { position: absolute; bottom: 2rem; }
 
   .reveal .title { font-size: clamp(2rem, 4.5vw, 3.6rem); margin: .5rem 0 0; color: var(--text); animation: fadeup .6s .3s both; }
-  .cat {
-    font-family: var(--font-display); font-size: clamp(1.8rem, 4vw, 3.2rem); padding: .25em .9em; border-radius: 999px;
-    background: var(--surface-strong); color: var(--text-dim); animation: fadeup .6s .6s both;
-  }
-  .cat.new { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #2a1600; box-shadow: var(--shadow-glow); }
   .winners { font-family: var(--font-display); font-size: 2.5rem; color: var(--gold-2); margin: 0; }
   .names { font-size: 2rem; font-weight: 700; margin: 0; }
 
@@ -493,10 +507,10 @@
 
   .side { background: rgba(0,0,0,.35); border-left: 1px solid var(--border); padding: 1rem; overflow: auto; }
   .side h3 { font-size: 1rem; display: flex; gap: .5rem; align-items: center; }
-  .board { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; margin-bottom: 1.2rem; }
+  .board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-bottom: 1.2rem; }
   .board .cell {
-    padding: .45em .5em; border-radius: 10px; background: var(--surface); font-size: .85rem; font-weight: 600;
-    color: var(--text-dim); border: 1px solid transparent; line-height: 1.15;
+    aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: var(--surface);
+    font-family: var(--font-display); font-size: clamp(.7rem, 1vw, 1rem); color: var(--text-dim); border: 1px solid transparent;
   }
   .board .cell.on { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #2a1600; }
   .board .cell.just { animation: just 1s ease-in-out 3; border-color: var(--pink); }
