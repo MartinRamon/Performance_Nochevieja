@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
+  import { flip } from 'svelte/animate';
   import { backend } from '../lib/backend';
   import { TOTAL_BALLS, checkCard, generateCards } from '../lib/cards';
   import { fireworks, burst } from '../lib/fx';
@@ -11,6 +12,8 @@
   import Ball from '../components/Ball.svelte';
   import Drum from '../components/Drum.svelte';
   import BingoCard from '../components/BingoCard.svelte';
+  import Totem from '../components/Totem.svelte';
+  import { MOOD_RANK, totemDef, totemStatus } from '../lib/totems';
 
   let { slug }: { slug: string } = $props();
 
@@ -39,6 +42,12 @@
   let liveStatus = $state<LiveStatus>('connecting');
   let cantos = $state<{ id: number; text: string }[]>([]);
   let cantoSeq = 0;
+  // Grada: toques recibidos por cartón (cada cambio hace saltar su tótem)
+  let pokes = $state<Record<number, number>>({});
+  let pokeTimes: number[] = [];
+  const GRADA_REFRESH_MS = 20_000;
+  const MAX_TOQUES_A_LA_VEZ = 3;
+  const TOQUE_MS = 1200;
 
   const ALL_BALLS = Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
   const settings = $derived(event!.settings);
@@ -54,7 +63,6 @@
   const unplayable = $derived([...loaded.values()].filter((l) => !l.playable));
   /** El contenido de la bola actual no se desvela hasta el final de la reproducción. */
   const hidingCurrent = $derived(phase === 'extract' || phase === 'play' || phase === 'countdown');
-  const history = $derived(drawn.slice().reverse().slice(0, 8));
 
   // ---------- temporizador pausable ----------
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -127,15 +135,60 @@
   } : null);
   $effect(() => { if (live && liveSnapshot) live.publish(liveSnapshot); });
 
+  function refreshCards() {
+    if (event) backend.listCards(event.id).then((r) => (cardRows = r)).catch(() => {});
+  }
   function onSala(e: SalaEvent) {
-    if (e.t !== 'canto') return; // los toques de tótem se usarán en la grada
+    if (e.t === 'toque') { onToque(e.card); return; }
+    if (e.t !== 'canto') return;
     let who = cardRows.find((r) => r.number === e.card)?.player_name;
-    if (who === undefined && event) backend.listCards(event.id).then((r) => (cardRows = r)).catch(() => {});
+    if (who === undefined) refreshCards();
     const id = ++cantoSeq;
     const text = `📣 Cartón nº ${e.card}${who ? ` · ${who}` : ''} canta ${e.kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!'}`;
     cantos = [...cantos.slice(-2), { id, text }];
     setTimeout(() => (cantos = cantos.filter((c) => c.id !== id)), 10_000);
+    // §6.1: con la partida en marcha, pausa y abre la comprobación con ese cartón.
+    // Si ya hay una comprobación abierta no se cambia de cartón: queda el aviso.
+    if (!verifyOpen && ['countdown', 'extract', 'play', 'reveal'].includes(phase) && e.card >= 1 && e.card <= cards.length) {
+      openVerify(e.card);
+    }
   }
+  function onToque(n: number) {
+    if (!grada.some((t) => t.number === n)) { refreshCards(); return; }
+    // Como mucho 3 tótems saltando a la vez: el resto se descarta (el móvil ya limita a 1 cada 8 s).
+    const t = Date.now();
+    pokeTimes = pokeTimes.filter((x) => t - x < TOQUE_MS);
+    if (pokeTimes.length >= MAX_TOQUES_A_LA_VEZ) return;
+    pokeTimes.push(t);
+    pokes[n] = (pokes[n] ?? 0) + 1;
+  }
+
+  // ---------- grada ----------
+  /** Tótems de los cartones asignados (digitales e impresos), con su estado calculado aquí. */
+  const grada = $derived.by(() => {
+    if (!cards.length) return [];
+    const lineW = g?.lineWinners ?? [], bingoW = g?.bingoWinners ?? [];
+    return cardRows
+      .filter((r) => totemDef(r.totem) && r.number >= 1 && r.number <= cards.length)
+      .map((r) => ({
+        number: r.number,
+        totem: r.totem!,
+        name: shortName(r.player_name) ?? `nº ${r.number}`,
+        status: totemStatus(cards[r.number - 1].grid, drawn, lineW.length > 0, {
+          line: lineW.includes(r.number), bingo: bingoW.includes(r.number),
+        }),
+      }))
+      .sort((a, b) => MOOD_RANK[a.status.mood] - MOOD_RANK[b.status.mood] || a.number - b.number);
+  });
+  function shortName(name: string | null) {
+    const first = name?.trim().split(/\s+/)[0];
+    return first ? (first.length > 10 ? `${first.slice(0, 9)}…` : first) : null;
+  }
+  // Con muchos jugadores, tótems más pequeños para que la grada quepa en la columna (≈48 px con 40, §5.4).
+  const gradaSize = $derived(grada.length <= 12 ? 52 : grada.length <= 24 ? 44 : 38);
+  // Con la grada llena, menos historial para que todo quepa en la columna.
+  const history = $derived(drawn.slice().reverse().slice(0, grada.length > 24 ? 3 : grada.length > 12 ? 4 : 8));
+  const gradaCerca = $derived(grada.filter((t) => t.status.mood === 'cerca').length);
 
   // ---------- flujo de la partida ----------
   // cuenta atrás → extracción (se canta el número: es cuando se marca) →
@@ -246,12 +299,12 @@
   }
 
   // ---------- verificación ----------
-  function openVerify() {
+  function openVerify(n: number | null = null) {
     if (!g) return;
     wasPausedBeforeVerify = paused;
     if (!paused) togglePause();
-    verifyOpen = true; verifyN = null;
-    if (event) backend.listCards(event.id).then((r) => (cardRows = r)).catch(() => {});
+    verifyOpen = true; verifyN = n;
+    refreshCards();
   }
   function closeVerify() {
     verifyOpen = false;
@@ -295,8 +348,11 @@
     hideControlsTimer = setTimeout(() => (showControls = false), 3500);
   }
 
+  // Nuevos jugadores y tótems cambiados aparecen en la grada sin recargar.
+  const gradaTimer = setInterval(() => { if (phase !== 'loading' && phase !== 'error') refreshCards(); }, GRADA_REFRESH_MS);
+
   onMount(() => { init(); poke(); });
-  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); live?.close(); });
+  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(gradaTimer); live?.close(); });
 </script>
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
@@ -415,7 +471,7 @@
         <button class="secondary small" onclick={togglePause} title="Espacio">{paused ? '▶ Continuar' : '⏸ Pausa'}</button>
         <button class="secondary small" onclick={skip} title="→">⏭ Siguiente</button>
         <button class="secondary small" onclick={replay} title="R" disabled={!current}>🔁 Repetir</button>
-        <button class="pink small" onclick={openVerify} title="V">✅ Comprobar cartón</button>
+        <button class="pink small" onclick={() => openVerify()} title="V">✅ Comprobar cartón</button>
         <button class="secondary small" onclick={fullscreen} title="F">⛶</button>
       </div>
     {/if}
@@ -428,6 +484,18 @@
         <div class="cell" class:on={drawnSet.has(n)} class:just={n === currentBall && phase !== 'finished'}>{n}</div>
       {/each}
     </div>
+    {#if grada.length}
+      <h3>Grada {#if gradaCerca}<span class="chip cerca">{gradaCerca} a una</span>{/if}</h3>
+      <ul class="grada" style="--gs:{gradaSize}px">
+        {#each grada as t (t.number)}
+          <li animate:flip={{ duration: 600 }} class="m-{t.status.mood}">
+            <Totem id={t.totem} mood={t.status.mood} crown={t.status.crown} size={gradaSize} poke={pokes[t.number] ?? 0}
+              title={`${t.name}, cartón nº ${t.number}`} />
+            <span>{t.name}</span>
+          </li>
+        {/each}
+      </ul>
+    {/if}
     {#if history.length}
       <h3>Últimas bolas</h3>
       <div class="history">
@@ -566,6 +634,11 @@
   .board .cell.just { animation: just 1s ease-in-out 3; border-color: var(--pink); }
   @keyframes just { 50% { transform: scale(1.08); box-shadow: 0 0 24px var(--pink); } }
   .history { display: grid; gap: .5rem; }
+  .grada { list-style: none; margin: 0 0 1.2rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--gs) + 8px), 1fr)); gap: .4rem .2rem; }
+  .grada li { display: grid; justify-items: center; gap: .1rem; font-size: clamp(.68rem, calc(var(--gs) / 70 * 1rem), .78rem); line-height: 1.1; color: var(--text-dim); text-align: center; min-width: 0; }
+  .grada li span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grada li.m-cerca span { color: var(--gold-2); font-weight: 700; }
+  .chip.cerca { background: var(--gold); color: #2a1600; }
   .hist { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
 
   .modal { position: fixed; inset: 0; z-index: 20; background: rgba(5,2,18,.75); display: grid; place-items: center; padding: 1rem; }

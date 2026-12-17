@@ -154,13 +154,25 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     const pages = Number(require('child_process').execSync(`pdfinfo "${pdfPath}"`).toString().match(/Pages:\s+(\d+)/)[1]);
     check(pages === 1, `PDF: 6 cartones en ${pages} hoja(s) A4`);
     await print.close();
+    // Tótem para un cartón impreso (así su jugador también sale en la grada)
+    const sel3 = page.locator('select[aria-label="Tótem del cartón nº 3"]');
+    await sel3.waitFor();
+    await sel3.selectOption('gato');
+    await page.waitForSelector('.arow .totem');
+    await page.reload();
+    await page.waitForSelector('select[aria-label="Tótem del cartón nº 3"]');
+    check((await page.locator('select[aria-label="Tótem del cartón nº 3"]').inputValue()) === 'gato', 'el organizador asigna un tótem a un cartón impreso');
     await shot(page, '07-admin-cartones');
 
     // ---- Jugador ----
     await mobile.goto(BASE + `#/carton/${SLUG}`);
     await mobile.fill('#pn', 'Luis');
+    check(await mobile.locator('button[type=submit]').isDisabled(), 'sin tótem elegido no se puede pedir cartón');
+    await mobile.click('.picker label:has-text("Uva")');
+    await shot(mobile, '07b-jugador-elige-totem');
     await mobile.click('button:has-text("Dame un cartón")');
     await mobile.waitForSelector('.card .num');
+    check(await mobile.locator('.me .totem').count() === 1, 'el jugador ve su tótem junto al cartón');
     const myNum = Number((await mobile.locator('.card .num').innerText()).replace(/\D/g, ''));
     check(myNum === 7, `jugador recibe el cartón nº ${myNum} (1–6 reservados para imprimir)`);
     check((await mobile.locator('.card .cell').count()) === 27 && (await mobile.locator('.card .cell:not(.empty)').count()) === 15, 'cartón digital 3×9 con 15 números');
@@ -168,6 +180,11 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     await mobile.locator('.card .cell:not(.empty)').nth(3).click();
     check((await mobile.locator('.card .cell.marked').count()) === 2, 'marcado manual de 2 números');
     await shot(mobile, '08-jugador-carton');
+    await mobile.click('button:has-text("Cambiar tótem")');
+    await mobile.click('.modal .picker label:has-text("Cava")');
+    await mobile.click('button:has-text("Guardar tótem")');
+    await mobile.waitForSelector('.modal', { state: 'detached' });
+    check(await mobile.locator('.me [aria-label="Cava"]').count() === 1, 'el jugador cambia su tótem desde el móvil');
 
     // ---- Bombo ----
     await page.goto(BASE + `#/bombo/${SLUG}`);
@@ -175,6 +192,8 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     await page.waitForSelector('.live-ready.on', { timeout: 10000 });
     check(true, 'el bombo abre el canal en directo');
     await shot(page, '09-bombo-listo');
+    check((await page.locator('.grada li').count()) === 2, `la grada muestra los 2 tótems asignados (${await page.locator('.grada li').count()})`);
+    check(await page.locator('.grada [aria-label="Luis, cartón nº 7"]').count() === 1, 'la grada muestra el nombre del jugador digital');
     await page.locator('button.start').click({ force: true });
     await page.waitForSelector('.count'); await shot(page, '10-bombo-cuenta-atras');
     await page.waitForSelector('.ballno'); await sleep(900); await shot(page, '11-bombo-extraccion');
@@ -190,11 +209,25 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     let nDrawn = await synced(mobile);
     check(nDrawn > 0, `el móvil recibe en directo las bolas extraídas (${nDrawn})`);
     await shot(mobile, '11b-movil-directo');
+    // Toque: el tótem del jugador salta en la grada
+    await mobile.click('button.tap');
+    await page.waitForSelector('.grada .poked', { timeout: 5000 });
+    check(true, 'tocar el tótem en el móvil lo hace saltar en la grada');
+    await sleep(250); await shot(page, '11a-bombo-grada-toque');
+    await mobile.click('button.tap');
+    await mobile.waitForSelector('text=Espera unos segundos');
+    check(true, 'el segundo toque inmediato se frena en el móvil (enfriamiento)');
     await mobile.click('button:has-text("¡LÍNEA!")');
     await page.waitForSelector('.canto:has-text("Cartón nº 7 · Luis canta ¡LÍNEA!")', { timeout: 5000 });
     await mobile.waitForSelector('text=Aviso enviado a la pantalla');
     check(true, 'el canto del móvil aparece en la pantalla del bombo');
+    await page.waitForSelector('.modal #vn');
+    check((await page.locator('#vn').inputValue()) === '7' && (await page.locator('.pause-overlay').count()) === 0 && (await page.locator('.bombo.paused').count()) === 1,
+      'el canto pausa el bombo y abre la comprobación con el cartón 7');
     await sleep(600); await shot(page, '11c-bombo-canto');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.modal', { state: 'detached' });
+    check((await page.locator('.bombo.paused').count()) === 0, 'al cerrar la comprobación la partida se reanuda');
     await mobile.locator('button.shout').click();
     // Un móvil que entra a mitad de partida se pone al día sin esperar al latido (saludo → reenvío)
     // Con el bombo en pausa no hay extracciones: solo el saludo del móvil puede ponerlo al día antes del latido (15 s).

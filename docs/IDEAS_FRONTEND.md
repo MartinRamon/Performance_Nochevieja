@@ -193,6 +193,8 @@ Decisión a tomar: si el móvil conoce las bolas extraídas, podría marcar solo
 
 Franja con los tótems de todos los cartones asignados (incluidos los impresos), con nombre corto y estado. Cabe en la columna lateral actual del bombo (`aside`) o en una franja inferior. Con 40 jugadores, unos 48 px por tótem. Ordenación con `flip`: quien está a una sube.
 
+> **Estado (17/12/2026): implementado** (§5, §6.1 y la parte de §6.8 que corresponde al organizador): `src/lib/totems.ts` (catálogo y reglas de §5.2, con las pruebas de `tests/totems.test.ts`), `src/components/Totem.svelte` y `TotemPicker.svelte` (8 tótems en SVG propio), elección y cambio en el móvil, grada en la columna del bombo (52/44/38 px según haya hasta 12, 24 o más tótems; con 40 cabe en 1920×1080), toque con enfriamiento de 8 s y un máximo de 3 saltos a la vez, y comprobación automática al recibir un canto. Decisión F5: (a), el móvil solo muestra el estado. Pendiente: sonido del toque (con el audio del presentador, §3.3), «¡Falsa alarma!» tras una comprobación fallida, efecto mayor al tocar estando a una, nombre para los cartones impresos y elección del tótem por el propio jugador de papel (exige un código impreso en el cartón para no permitir cambiar el de otro).
+
 ## 6. Ideas adicionales
 
 ### 6.1 «¡Canto!» desde el móvil (mejora de UX con mayor retorno)

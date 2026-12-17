@@ -6,6 +6,9 @@
   import { LivePlayer, type CantoKind, type LiveState, type LiveStatus } from '../lib/live';
   import type { PublicEvent } from '../lib/types';
   import BingoCard from '../components/BingoCard.svelte';
+  import Totem from '../components/Totem.svelte';
+  import TotemPicker from '../components/TotemPicker.svelte';
+  import { moodText, totemDef, totemStatus } from '../lib/totems';
 
   let { slug, fixedNumber }: { slug: string; fixedNumber: number | null } = $props();
 
@@ -23,6 +26,13 @@
   let liveStatus = $state<LiveStatus>('connecting');
   let liveState = $state.raw<LiveState | null>(null);
   const lastBall = $derived(liveState?.drawn.at(-1) ?? null);
+  // Tótem: se elige al pedir el cartón; el token (privado, en este móvil) permite cambiarlo.
+  let totem = $state<string | null>(null);
+  let token = $state<string | null>(null);
+  let pickTotem = $state<string | null>(null);
+  let changing = $state(false);
+  let poke = $state(0);
+  let tapHint = $state('');
 
   const mineKey = $derived(`bingo:mycard:${slug}`);
   const marksKey = $derived(ev?.card_seed && number ? `bingo:marks:${slug}:${ev.card_seed}:${number}` : '');
@@ -43,9 +53,12 @@
       if (fixedNumber) {
         if (fixedNumber < 1 || fixedNumber > ev.num_cards) { error = `El cartón nº ${fixedNumber} no existe.`; return; }
         number = fixedNumber;
-      } else {
-        const mine = JSON.parse(localStorage.getItem(mineKey) ?? 'null');
-        if (mine && mine.seed === ev.card_seed) number = mine.number;
+      }
+      const mine = JSON.parse(localStorage.getItem(mineKey) ?? 'null');
+      if (mine && mine.seed === ev.card_seed && (!fixedNumber || fixedNumber === mine.number)) {
+        number = mine.number;
+        totem = totemDef(mine.totem) ? mine.totem : null;
+        token = typeof mine.token === 'string' ? mine.token : null;
       }
     } catch (e) {
       error = (e as Error).message;
@@ -63,10 +76,10 @@
     busy = true; error = '';
     try {
       localStorage.setItem('bingo:player', name.trim());
-      const c = await backend.claimCard(slug, name.trim());
+      const c = await backend.claimCard(slug, name.trim(), pickTotem);
       // El token permite cambiar el tótem de este cartón más adelante.
-      localStorage.setItem(mineKey, JSON.stringify({ number: c.number, seed: ev!.card_seed, token: c.token }));
-      number = c.number;
+      localStorage.setItem(mineKey, JSON.stringify({ number: c.number, seed: ev!.card_seed, token: c.token, totem: pickTotem }));
+      number = c.number; token = c.token; totem = pickTotem;
       burst(0.7);
     } catch (err) {
       error = (err as Error).message;
@@ -85,6 +98,31 @@
     marks = emptyMarks();
     localStorage.setItem(marksKey, JSON.stringify(marks));
   }
+  const status = $derived(card && liveState ? totemStatus(card.grid, liveState.drawn, liveState.line.length > 0, {
+    line: !!number && liveState.line.includes(number), bingo: !!number && liveState.bingo.includes(number),
+  }) : null);
+
+  async function tapTotem() {
+    if (!live || !number) return;
+    if (await live.toque(number)) { poke++; tapHint = ''; }
+    else tapHint = live.status === 'online' ? 'Espera unos segundos para volver a tocarlo.' : 'Sin conexión con el bombo.';
+  }
+  async function saveTotem(e: Event) {
+    e.preventDefault();
+    if (!number || !pickTotem) return;
+    busy = true; error = '';
+    try {
+      await backend.setCardTotem(slug, number, token, pickTotem);
+      totem = pickTotem; changing = false;
+      const mine = JSON.parse(localStorage.getItem(mineKey) ?? 'null');
+      if (mine) localStorage.setItem(mineKey, JSON.stringify({ ...mine, totem }));
+    } catch (err) {
+      error = (err as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
   async function doShout(kind: CantoKind) {
     shout = kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!';
     burst(1);
@@ -123,10 +161,26 @@
       <h3>Pide tu cartón</h3>
       <label for="pn">Tu nombre</label>
       <input id="pn" bind:value={name} maxlength="40" placeholder="Para que el organizador sepa de quién es" />
-      <div class="row" style="margin-top:1rem"><button type="submit" disabled={busy}>{busy ? 'Asignando…' : 'Dame un cartón'}</button></div>
+      <TotemPicker bind:value={pickTotem} />
+      <p class="hint">Saldrá en la pantalla grande y cambiará según cómo te vaya la partida.</p>
+      <div class="row" style="margin-top:1rem"><button type="submit" disabled={busy || !pickTotem}>{busy ? 'Asignando…' : pickTotem ? 'Dame un cartón' : 'Elige un tótem'}</button></div>
     </form>
   {:else if card}
     <h2 class="evname">{ev.name}</h2>
+    {#if totem}
+      <div class="me">
+        <button class="tap" onclick={tapTotem} aria-label="Tocar mi tótem: se mueve en la pantalla grande" disabled={liveStatus !== 'online'}>
+          <Totem id={totem} mood={status?.mood ?? 'reposo'} crown={status?.crown ?? null} size={84} {poke} />
+        </button>
+        <div class="grow">
+          <strong>{status ? moodText(status) : totemDef(totem)?.name}</strong>
+          <span class="hint">{tapHint || (liveStatus === 'online' ? 'Tócalo para que salte en la pantalla grande.' : '')}</span>
+          {#if token}<button class="secondary small" onclick={() => { pickTotem = totem; changing = true; }}>Cambiar tótem</button>{/if}
+        </div>
+      </div>
+    {:else if token}
+      <button class="secondary small" onclick={() => { pickTotem = null; changing = true; }}>Elegir tótem</button>
+    {/if}
     <BingoCard number={number} grid={card.grid} series={card.series} marked={marks} winningRows={myRows} eventName={ev.name} interactive onToggle={toggle} />
     <p class="live hint" class:on={liveStatus === 'online'}>
       {#if liveStatus === 'online'}
@@ -143,6 +197,18 @@
   {/if}
 </main>
 
+{#if changing}
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Cambiar tótem">
+    <form class="card-panel box" onsubmit={saveTotem}>
+      <TotemPicker bind:value={pickTotem} label="Elige otro tótem" />
+      <div class="row" style="margin-top:1rem">
+        <button type="submit" disabled={busy || !pickTotem}>Guardar tótem</button>
+        <button type="button" class="secondary" onclick={() => (changing = false)}>Cancelar</button>
+      </div>
+    </form>
+  </div>
+{/if}
+
 {#if shout}
   <button class="shout" onclick={() => (shout = null)}>
     <span class="what">{shout}</span>
@@ -155,6 +221,13 @@
   .player { padding-top: 1rem; }
   .evname { text-align: center; color: var(--gold); font-size: 1.2rem; }
   .shout-btns { margin-top: 1rem; }
+  .me { display: flex; align-items: center; gap: .9rem; margin: 0 0 .8rem; }
+  .me .grow { display: grid; gap: .2rem; justify-items: start; }
+  .me strong { font-size: 1.05rem; }
+  .tap { padding: 0; background: none; box-shadow: none; border-radius: 50%; }
+  .tap:disabled { opacity: 1; cursor: default; }
+  .modal { position: fixed; inset: 0; z-index: 25; background: rgba(5,2,18,.8); display: grid; place-items: center; padding: 1rem; }
+  .box { width: min(440px, 96vw); background: #1b0b33; }
   .live { text-align: center; margin: .6rem 0 0; }
   .live.on { color: var(--green); }
   .shout-btns button { justify-content: center; font-family: var(--font-display); font-size: 1.4rem; padding: .7em; }
