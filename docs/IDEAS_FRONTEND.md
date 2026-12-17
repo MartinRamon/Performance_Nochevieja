@@ -87,6 +87,8 @@ Datos verificados:
 
 **Recomendación: A + voz grabada (§3.2), con B como mejora si el amigo se presta a grabar.** C solo si alguien del grupo ya domina Rive. D no compensa para 14 días.
 
+> **Prototipo (17/12/2026, rama `claude/presentador-recortable`).** Opción A con estética de animación de recortables (diseño original): piezas de cartulina con borde blanco de tijera y sombra entre capas, movimiento a saltos a 12 fotogramas por segundo, 5 bocas (cerrada, labios apretados, abierta ancha, muy abierta, redonda) y poses (reposo, habla, señala, celebra, sorpresa). Dos cabezas para comparar: dibujada, o la **foto del amigo partida por la mandíbula**, que baja al hablar. Banco de pruebas en `#/presentador` (foto, ajustes, voz, frases); el bombo lo muestra con `?presentador=1`. Voz: síntesis del navegador como respaldo; la boca sigue un temporizador calculado del texto y se resincroniza con los eventos de palabra si la voz los da (las voces remotas de Chrome no los emiten: [MDN](https://developer.mozilla.org/en-US/docs/Web/API/SpeechSynthesisUtterance/onboundary), [W3C](https://lists.w3.org/Archives/Public/public-speech-api/2015Oct/0001.html)). Con voz grabada, la boca sigue el volumen (`AnalyserNode`). Guion en `src/lib/presentador.ts` (§3.3).
+
 ### 3.2 La voz
 
 | Opción | Valoración |

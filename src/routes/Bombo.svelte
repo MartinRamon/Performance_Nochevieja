@@ -6,7 +6,11 @@
   import { drawnNumbers, loadGame, newGame, saveGame, type GameState } from '../lib/game';
   import { preloadItems, type LoadedItem } from '../lib/preload';
   import { LiveHost, type LivePhase, type LiveStatus, type SalaEvent } from '../lib/live';
-  import { href } from '../lib/router.svelte';
+  import { href, route } from '../lib/router.svelte';
+  import Presentador, { type Pose } from '../components/Presentador.svelte';
+  import { Guion, varsBola, type Disparador, type Vars, type Visema } from '../lib/presentador';
+  import { decir } from '../lib/voz';
+  import { cargarConfig } from '../lib/presentadorConfig';
   import type { BingoEvent, CardRow, Item } from '../lib/types';
   import Ball from '../components/Ball.svelte';
   import Drum from '../components/Drum.svelte';
@@ -46,6 +50,18 @@
   let activos = $state<Record<number, boolean>>({});
   let reacSeq = 0;
   let reacTimes: number[] = [];
+  // Presentador (en pruebas: solo con ?presentador=1; su aspecto y voz se eligen en #/presentador)
+  const conPresentador = route.query.presentador === '1';
+  const presCfg = cargarConfig();
+  const guion = new Guion();
+  let presBoca = $state<Visema>('X');
+  let presPose = $state<Pose>('reposo');
+  let presDice = $state<string | null>(null);
+  let presPrioridad = 0;
+  let cortarVoz: (() => void) | null = null;
+  let cantoAbierto: number | null = null;
+  let ultimoAUna = -Infinity;
+  let sequiaDicha = false;
   let stageW = $state(0);
   let stageH = $state(0);
   const GRADA_REFRESH_MS = 20_000;
@@ -151,12 +167,47 @@
     cantos = [...cantos.slice(-2), { id, text }];
     setTimeout(() => (cantos = cantos.filter((c) => c.id !== id)), 10_000);
     reaccionar(e.card, { n: 5, say: e.kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!' });
+    presentar('canto', { nombre: nombreDe(e.card) }, 2);
     // §6.1: con la partida en marcha, pausa y abre la comprobación con ese cartón.
     // Si ya hay una comprobación abierta no se cambia de cartón: queda el aviso.
     if (!verifyOpen && ['countdown', 'extract', 'play', 'reveal'].includes(phase) && e.card >= 1 && e.card <= cards.length) {
       openVerify(e.card);
+      cantoAbierto = e.card;
     }
   }
+
+  // ---------- presentador ----------
+  const PRIORIDAD_FIN = 400;
+  /** Dice una frase del guion. Una frase no corta a otra de más prioridad (celebraciones > avisos > bolas). */
+  function presentar(on: Disparador, v: Vars = {}, prioridad = 1) {
+    if (!conPresentador || prioridad < presPrioridad) return;
+    const r = guion.elegir(on, v);
+    if (!r) return;
+    cortarVoz?.();
+    presPrioridad = prioridad;
+    presDice = r.texto; presPose = r.gesto;
+    const yo = r.texto;
+    cortarVoz = decir(r.texto, {
+      voz: presCfg.voz, mudo: presCfg.mudo, onVisema: (b) => (presBoca = b),
+      onFin: () => {
+        cortarVoz = null; presPrioridad = 0; presPose = 'reposo';
+        setTimeout(() => { if (presDice === yo && !cortarVoz) presDice = null; }, PRIORIDAD_FIN + 1400);
+      },
+    });
+  }
+  /** Calla al presentador (p. ej., antes de un vídeo o audio: el contenido manda). */
+  function callar() { cortarVoz?.(); presDice = null; }
+  function nombreDe(card: number) {
+    return cardRows.find((r) => r.number === card)?.player_name?.trim().split(/\s+/)[0] || `el cartón ${card}`;
+  }
+  // Tensión: cuando hay 3 o más a una (como mucho una vez por minuto)
+  $effect(() => {
+    if (!conPresentador || aUna < 3 || !['extract', 'reveal'].includes(phase)) return;
+    const t = Date.now();
+    if (t - ultimoAUna < 60_000) return;
+    ultimoAUna = t;
+    setTimeout(() => presentar('aUna', { k: aUna }), 2500);
+  });
   function onToque(card: number, n: number) {
     if (!fila.some((t) => t.number === card)) { refreshCards(); return; }
     const t = Date.now();
@@ -201,9 +252,10 @@
   // Disposición: hasta 12 en una fila; con más, dos filas al tresbolillo (la de atrás, más alta y algo menor).
   // El ancho sale del hueco por personaje y de no ocupar más de ~24 % del alto de la pantalla.
   const dosFilas = $derived(fila.length > 12);
+  const presW = $derived(conPresentador ? Math.round(Math.max(160, Math.min(300, stageW * 0.16))) : 0);
   const pjW = $derived.by(() => {
     if (!fila.length || !stageW) return 0;
-    const slot = stageW / fila.length;
+    const slot = (stageW - presW) / fila.length;
     const byH = (stageH * 0.24 - 44) / (1.38 * (dosFilas ? 1.45 : 1));
     return Math.max(40, Math.floor(Math.min(140, dosFilas ? slot * 1.8 : slot * 0.85, byH)));
   });
@@ -218,6 +270,7 @@
     if (!g) { g = newGame(slug, event!.card_seed!); persist(); }
     try { await (navigator as any).wakeLock?.request('screen'); } catch { /* opcional */ }
     if (g.bingoWinners.length || g.index >= g.order.length) { phase = 'finished'; return; }
+    if (g.index === 0) presentar('inicio');
     nextBall();
   }
   function persist() { if (g) saveGame($state.snapshot(g) as GameState); }
@@ -236,6 +289,8 @@
     g!.index++;
     persist();
     saltanCon(g!.order[g!.index - 1]);
+    presentar('bola', varsBola(g!.order[g!.index - 1]));
+    if (!sequiaDicha && g!.index === 30 && !g!.lineWinners.length) { sequiaDicha = true; setTimeout(() => presentar('sequia'), 2200); }
     phase = 'extract';
     burst(0.3);
     startTimer(current ? 2600 : 1800, afterExtract);
@@ -259,9 +314,11 @@
     if (!li) { showNumberOnly(); return; }
     if (isAV) {
       clearTimer();
+      callar();
       await tick();
       startMedia();
     } else {
+      if (Math.random() < 0.35) presentar('antesClip');
       const secs = li.item.kind === 'text' ? settings.textSeconds : settings.imageSeconds;
       startTimer(secs * 1000, reveal);
     }
@@ -293,6 +350,7 @@
     mediaEl?.pause();
     phase = 'reveal';
     burst(0.35);
+    if (current.item.uploader_name && Math.random() < 0.5) presentar('revelado', { quien: current.item.uploader_name.trim() });
     scheduleNext(settings.revealSeconds);
   }
   function replay() {
@@ -329,6 +387,9 @@
     refreshCards();
   }
   function closeVerify() {
+    // Cerrada sin premio la comprobación que abrió un canto, y el cartón no cumple: falsa alarma.
+    if (cantoAbierto != null && verifyN === cantoAbierto && vCheck && !(playingFor === 'LÍNEA' ? vCheck.line : vCheck.bingo)) presentar('falsa', {}, 2);
+    cantoAbierto = null;
     verifyOpen = false;
     if (!wasPausedBeforeVerify && paused) togglePause();
   }
@@ -345,6 +406,8 @@
     persist();
     celebration = `${kind === 'line' ? '¡LÍNEA!' : '¡BINGO!'} Cartón nº ${verifyN}${vRow?.player_name ? ` · ${vRow.player_name}` : ''}`;
     fireworks(kind === 'bingo' ? 7000 : 3500);
+    presentar(kind === 'line' ? 'linea' : 'bingo', { nombre: nombreDe(verifyN) }, 3);
+    cantoAbierto = null;
     verifyOpen = false;
     if (kind === 'bingo') { celebration = null; clearTimer(); mediaEl?.pause(); paused = false; phase = 'finished'; }
     else setTimeout(() => { celebration = null; if (!wasPausedBeforeVerify && paused) togglePause(); }, 4000);
@@ -374,13 +437,13 @@
   const filaTimer = setInterval(() => { if (phase !== 'loading' && phase !== 'error') refreshCards(); }, GRADA_REFRESH_MS);
 
   onMount(() => { init(); poke(); });
-  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); live?.close(); });
+  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); live?.close(); cortarVoz?.(); });
 </script>
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
 
 <div class="bombo" class:paused>
-  <section class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH} style="--fila-h:{filaH}px">
+  <section class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH} style="--fila-h:{filaH}px; --pres-w:{presW}px">
     {#if g && phase !== 'loading' && phase !== 'ready' && phase !== 'error'}
       <div class="topbar">
         <span class="playing">Jugamos a <strong>{playingFor}</strong></span>
@@ -490,7 +553,7 @@
     {/if}
 
     {#if fila.length && pjW}
-      <div class="fila" class:agachados={phase === 'play'} class:dos={dosFilas} style="--pw:{pjW}px">
+      <div class="fila" class:agachados={phase === 'play'} class:dos={dosFilas} class:con-pres={conPresentador} style="--pw:{pjW}px">
         {#each fila as t, i (t.number)}
           {@const atras = dosFilas && i % 2 === 1}
           <div class="sitio m-{t.status.mood}" class:atras class:activo={activos[t.number]} data-card={t.number}
@@ -502,6 +565,13 @@
           </div>
         {/each}
         <div class="mostrador" aria-hidden="true"></div>
+      </div>
+    {/if}
+
+    {#if conPresentador && phase !== 'loading' && phase !== 'error'}
+      <div class="presentador" class:fuera={phase === 'play' && isAV}>
+        <Presentador variante={presCfg.variante} traje={presCfg.traje} foto={presCfg.foto} ajuste={presCfg.ajuste}
+          boca={presBoca} pose={presPose} dice={presDice} size={presW} />
       </div>
     {/if}
 
@@ -666,6 +736,13 @@
   .hist:not(:first-child) { opacity: .7; }
 
   /* ---- fila de personajes: teatrillo de feria al pie del escenario ---- */
+  .presentador {
+    position: absolute; left: 10px; bottom: 26px; z-index: 5; pointer-events: none;
+    transition: transform .5s steps(4);
+  }
+  .presentador.fuera { transform: translateY(85%); }
+  .fila.con-pres { left: var(--pres-w); }
+  .fila.con-pres .mostrador { left: calc(-1 * var(--pres-w)); }
   .fila {
     position: absolute; left: 0; right: 0; bottom: 0; height: var(--fila-h); z-index: 4; pointer-events: none;
     transition: transform .6s cubic-bezier(.3, 1.2, .4, 1);
