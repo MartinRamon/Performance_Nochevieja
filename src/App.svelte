@@ -9,6 +9,7 @@
   import Player from './routes/Player.svelte';
   import Print from './routes/Print.svelte';
   import PresentadorLab from './routes/PresentadorLab.svelte';
+  import ExtraccionLab from './routes/ExtraccionLab.svelte';
 
   const page = $derived(route.path[0] ?? '');
   const slug = $derived(route.path[1] ?? '');
@@ -26,6 +27,8 @@
     {#key slug + (route.path[2] ?? '')}<Player {slug} fixedNumber={route.path[2] ? Number(route.path[2]) : null} />{/key}
   {:else if page === 'presentador'}
     <PresentadorLab />
+  {:else if page === 'extracciones'}
+    <ExtraccionLab />
   {:else if page === 'imprimir' && slug}
     <Print {slug} from={Number(route.query.desde ?? 1)} to={Number(route.query.hasta ?? 0)} />
   {:else}

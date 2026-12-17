@@ -149,6 +149,13 @@ Reglas de la animación de recortes que se aplican, según un animador de la ser
 
 Restricción: la extracción actual dura 2,6 s (con contenido) o 1,8 s (sin él). Las cinemáticas largas deben reservarse a números especiales; para el resto, la variación ha de caber en ese tiempo.
 
+> **Estado (17/12/2026): implementado (fase 1).**
+> - **Bombo de aire con física** (`src/lib/bomboFisico.ts`, `src/components/BomboFisico.svelte`, matter.js 0.20): las bolas que quedan rebotan en una esfera de cristal con un chorro central desde la base, como las máquinas de sorteo de mezcla por aire (ventilador abajo y la bola sorteada sube por un tubo: [Wikipedia](https://en.wikipedia.org/wiki/Lottery_machine); el chorro se modela con fuerzas por paso, como en el tutorial de [freeCodeCamp](https://www.freecodecamp.org/news/how-to-create-a-lotto-balls-blowing-effect/)). La bola ya decidida por `g.order` se ilumina, se empuja hacia el cuello (como mucho 0,55 s) y sube por el tubo (0,65 s): la extracción dura como mucho 1,2 s y no depende del azar de la física. Simulación a paso fijo de 1/60 s con acumulador ([API de Body](https://brm.io/matter-js/docs/classes/Body.html): `applyForce` actúa durante un paso). Mientras la bola sube, todavía no cuenta: ni la TV ni los móviles la muestran.
+> - **Entradas que se alternan** (`src/lib/extraccion.ts`, `src/components/Salida.svelte`): la bola llega desde la boca del tubo con salto, caída rodando o vuelo hacia la cámara, al azar y sin repetir la anterior. Tras salir se queda 1,7 s (con contenido) o 1 s (sin él, y sigue en pantalla durante su revelado), de modo que la partida no se alarga respecto a la versión anterior.
+> - **Cinemáticas propias** (3,4 s): 12 «las uvas» (caen doce uvas), 15 «la niña bonita» (lazo y corazones), 22 «los dos patitos» (cruzan dos patos), 26 «el que se va» (se marcha el 2026), 27 «el que llega» (llega el 2027), 31 «Nochevieja» (hoja de calendario y fuegos), 69 «arriba y abajo» (la bola da la vuelta y se lee igual) y 90 «el abuelo» (gafas y bigote). Se muestra el apodo de cada número con apodo.
+> - **Ensayo** en `#/extracciones` («Ensayar extracciones» en Partida).
+> - **Rendimiento** (Chromium sin GPU, 1920×1080, 24 personajes y presentador, CPU ralentizada ×4): mezcla a ~45 fps y salida de la bola a 55–60 fps (antes del bombo físico, ~55 fps). Las capas fijas del bombo se pintan una vez y, con la bola fuera, el bombo deja de simular. Conviene medirlo en el equipo real de la TV.
+
 ### 4.2 Herramientas de animación
 
 | Herramienta | Uso indicado | Nota |
@@ -243,6 +250,18 @@ Para que quien juega en papel tenga tótem: el organizador se lo asigna desde el
 
 ## 7. Priorización
 
+**Plan acordado (17/12/2026):**
+
+| Fase | Contenido | Estado |
+|---|---|---|
+| 1 | Extracciones: bombo de aire con física, entradas que se alternan y cinemáticas de números especiales (§4) | Implementada |
+| 2 | Tótems nuevos (catálogo por definir: no se usarán los actuales) con efectos mayores, asignación a cartón con un minitótem como marca, tótem evolutivo (§6.6) y reacciones flotantes (§6.4) | Pendiente de definir los tótems |
+| 3 | Premios de la partida (§6.5) | Pendiente |
+
+Fuera de este plan: quiniela, mal de ojo y la pausa de medianoche (la partida no coincidirá con las 00:00). La voz del presentador se decidirá más adelante (probablemente un clon de voz con ElevenLabs, que exige el consentimiento de la persona clonada: §3.2).
+
+<details><summary>Priorización inicial (antes del plan acordado)</summary>
+
 Esfuerzos orientativos, para 14 días con ensayo general el 29/12.
 
 | Prioridad | Bloque | Depende de | Esfuerzo |
@@ -257,6 +276,8 @@ Esfuerzos orientativos, para 14 días con ensayo general el 29/12.
 | 3 | Quiniela, reacciones, mal de ojo | Tiempo real | 0,5 días cada una |
 | Descartado para esta fecha | Personaje Rive, cabeza parlante con IA, agitar el móvil | — | — |
 
+</details>
+
 ## 8. Herramientas de trabajo (skills) disponibles
 
 - **`frontend-design`** (instalada): dirección estética e interfaz; útil al rediseñar la TV y el móvil.
@@ -270,11 +291,11 @@ Esfuerzos orientativos, para 14 días con ensayo general el 29/12.
 |---|---|---|---|
 | F1 | ¿Se añade tiempo real? | Sí / tótems estáticos | Sí: sin ello las ideas de tótem no son viables |
 | F2 | Canales privados con RLS | Sí / públicos | Sí para `bombo:*` |
-| F3 | Presentador | A, A+B, C, D | A + voz grabada; B si el amigo graba |
+| F3 | Presentador | A, A+B, C, D | Resuelta: personaje propio de recortables; voz por decidir (probablemente ElevenLabs, con consentimiento) |
 | F4 | ¿Lo sabe el amigo? | Colabora / sorpresa | Colaborar: la voz real es lo que más aporta y un clon exige su consentimiento |
 | F5 | Uso de las bolas extraídas en el móvil | (a) estado, (b) aviso, (c) automarcado | (a), con (b) opcional |
-| F6 | Catálogo de tótems | Tabla §5.1 | Elegir 6–8 y producirlos en SVG |
-| F7 | Hora de la partida respecto a las 00:00 | Antes / durante / después | Define si se implementa §6.7 |
+| F6 | Catálogo de tótems | Tabla §5.1 | Se redefine en la fase 2 (no se usarán los actuales) |
+| F7 | Hora de la partida respecto a las 00:00 | Antes / durante / después | Resuelta: no coincide con la medianoche; §6.7 se descarta y la bola 12 conserva su cinemática |
 
 ## 10. Riesgos
 
