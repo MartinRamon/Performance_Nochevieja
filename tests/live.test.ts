@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  BOMBO_EVENT, CANTO_COOLDOWN_MS, HEARTBEAT_MS, HOLA_REPLY_MIN_MS, LiveHost, LivePlayer, TOQUE_COOLDOWN_MS,
+  BOMBO_EVENT, CANTO_COOLDOWN_MS, HEARTBEAT_MS, HOLA_REPLY_MIN_MS, LiveHost, LivePlayer, TOQUE_HOST_GAP_MS, TOQUE_MAX_N, TOQUE_MIN_MS,
   isNewer, parseSala, parseState, type LiveLink, type LiveState, type LiveStateInput, type LiveStatus,
 } from '../src/lib/live';
 
@@ -26,6 +26,8 @@ function fakeLink() {
 
 const base: LiveStateInput = { seed: 'semilla', game: '2026-12-31T22:00:00.000Z', drawn: [5, 17], line: [], bingo: [], phase: 'playing' };
 const full = (o: Partial<LiveState> = {}): LiveState => ({ v: 1, ...base, at: 1000, ...o });
+const input = (): LiveStateInput => ({ ...base });
+const lastState = (f: ReturnType<typeof fakeLink>) => f.sent.filter((m) => m.event === BOMBO_EVENT).at(-1)!.payload as LiveState;
 
 describe('validación de mensajes', () => {
   it('acepta un estado correcto', () => {
@@ -50,7 +52,10 @@ describe('validación de mensajes', () => {
   });
   it('valida los eventos de la sala', () => {
     expect(parseSala('hola', undefined)).toEqual({ t: 'hola' });
-    expect(parseSala('toque', { card: 7 })).toEqual({ t: 'toque', card: 7 });
+    expect(parseSala('toque', { card: 7 })).toEqual({ t: 'toque', card: 7, n: 1 });
+    expect(parseSala('toque', { card: 7, n: 4 })).toEqual({ t: 'toque', card: 7, n: 4 });
+    expect(parseSala('toque', { card: 7, n: 5000 })).toEqual({ t: 'toque', card: 7, n: TOQUE_MAX_N });
+    expect(parseSala('toque', { card: 7, n: -2 })).toEqual({ t: 'toque', card: 7, n: 1 });
     expect(parseSala('canto', { card: 7, kind: 'bingo' })).toEqual({ t: 'canto', card: 7, kind: 'bingo' });
     expect(parseSala('canto', { card: 7, kind: 'pleno' })).toBeNull();
     expect(parseSala('toque', { card: 0 })).toBeNull();
@@ -140,8 +145,8 @@ describe('LiveHost (pantalla del bombo)', () => {
     const h = new LiveHost(f.link);
     const got: unknown[] = [];
     h.onEvent((e) => got.push(e));
-    f.receive('toque', { card: 3 });
-    f.receive('toque', { card: 3 }); // en enfriamiento
+    f.receive('toque', { card: 3, n: 2 });
+    f.receive('toque', { card: 3 }); // demasiado seguido para el mismo cartón
     f.receive('toque', { card: 4 });
     f.receive('canto', { card: 3, kind: 'linea' });
     f.receive('canto', { card: 3, kind: 'linea' }); // repetido
@@ -149,13 +154,37 @@ describe('LiveHost (pantalla del bombo)', () => {
     f.receive('canto', { card: 'x', kind: 'linea' });
     f.receive('estado', full());
     expect(got).toEqual([
-      { t: 'toque', card: 3 }, { t: 'toque', card: 4 },
+      { t: 'toque', card: 3, n: 2 }, { t: 'toque', card: 4, n: 1 },
       { t: 'canto', card: 3, kind: 'linea' }, { t: 'canto', card: 3, kind: 'bingo' },
     ]);
-    vi.advanceTimersByTime(Math.max(TOQUE_COOLDOWN_MS, CANTO_COOLDOWN_MS));
+    vi.advanceTimersByTime(Math.max(TOQUE_HOST_GAP_MS, CANTO_COOLDOWN_MS));
     f.receive('toque', { card: 3 });
     f.receive('canto', { card: 3, kind: 'linea' });
     expect(got).toHaveLength(6);
+    h.close();
+  });
+});
+
+describe('LiveHost: intervalo de toques según la demanda', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('alarga el intervalo con muchos móviles tocando y lo recupera al bajar', () => {
+    const f = fakeLink();
+    const h = new LiveHost(f.link);
+    h.publish(input());
+    expect(lastState(f).tq).toBe(TOQUE_MIN_MS);
+    // 35 móviles enviando cada segundo durante 10 s → demanda 35/s → 3 s
+    for (let s = 0; s < 10; s++) {
+      for (let c = 1; c <= 35; c++) f.receive('toque', { card: c });
+      vi.advanceTimersByTime(1000);
+    }
+    expect(h.tq).toBe(3000);
+    expect(lastState(f).tq).toBe(3000);
+    // Silencio: en cuanto la ventana de 10 s queda vacía, el siguiente latido vuelve a 1 s
+    vi.advanceTimersByTime(2 * HEARTBEAT_MS);
+    expect(h.tq).toBe(TOQUE_MIN_MS);
+    expect(lastState(f).tq).toBe(TOQUE_MIN_MS);
     h.close();
   });
 });
@@ -183,17 +212,37 @@ describe('LivePlayer (móvil)', () => {
     p.close();
   });
 
-  it('respeta los enfriamientos de toque y canto', async () => {
+  it('agrupa los toques: el primero sale enseguida y el resto en un envío por intervalo', () => {
     const f = fakeLink();
     const p = new LivePlayer(f.link, 'semilla', () => Date.now());
-    expect(await p.toque(7)).toBe(true);
-    expect(await p.toque(7)).toBe(false);
+    expect(p.toque(7)).toBe(false); // sin conexión
+    f.status('online');
+    f.sent.length = 0;
+    expect(p.toque(7)).toBe(true);
+    vi.advanceTimersByTime(0);
+    for (let i = 0; i < 5; i++) { vi.advanceTimersByTime(100); expect(p.toque(7)).toBe(true); }
+    expect(f.sent).toEqual([{ event: 'toque', payload: { card: 7, n: 1 } }]);
+    vi.advanceTimersByTime(TOQUE_MIN_MS);
+    expect(f.sent.at(-1)).toEqual({ event: 'toque', payload: { card: 7, n: 5 } });
+    // Con la TV pidiendo 3 s, el siguiente envío espera 3 s desde el anterior (enviado en t = 1000).
+    f.receive(BOMBO_EVENT, full({ tq: 3000 }));
+    p.toque(7); // t = 1500 → sale en t = 4000
+    vi.advanceTimersByTime(2400);
+    expect(f.sent).toHaveLength(2);
+    vi.advanceTimersByTime(100);
+    expect(f.sent.at(-1)).toEqual({ event: 'toque', payload: { card: 7, n: 1 } });
+    p.close();
+  });
+
+  it('respeta el enfriamiento de los cantos', async () => {
+    const f = fakeLink();
+    const p = new LivePlayer(f.link, 'semilla', () => Date.now());
     expect(await p.canto(7, 'linea')).toBe(true);
     expect(await p.canto(7, 'linea')).toBe(false);
     expect(await p.canto(7, 'bingo')).toBe(true);
-    vi.advanceTimersByTime(TOQUE_COOLDOWN_MS);
-    expect(await p.toque(7)).toBe(true);
-    expect(f.sent.map((m) => m.event)).toEqual(['toque', 'canto', 'canto', 'toque']);
+    vi.advanceTimersByTime(CANTO_COOLDOWN_MS);
+    expect(await p.canto(7, 'linea')).toBe(true);
+    expect(f.sent.map((m) => m.event)).toEqual(['canto', 'canto', 'canto']);
     p.close();
   });
 

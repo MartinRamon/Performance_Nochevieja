@@ -6,7 +6,7 @@
   import type { BingoEvent, CardRow, Item } from '../../lib/types';
   import Qr from '../../components/Qr.svelte';
   import BingoCard from '../../components/BingoCard.svelte';
-  import Totem from '../../components/Totem.svelte';
+  import Personaje from '../../components/Personaje.svelte';
   import { TOTEMS, totemDef } from '../../lib/totems';
 
   let { event, items, reload }: { event: BingoEvent; items: Item[]; reload: () => Promise<void> } = $props();
@@ -124,7 +124,7 @@
       <div class="assign">
         {#each rows.filter((r) => r.channel) as r (r.number)}
           <div class="arow">
-            <span class="tslot">{#if totemDef(r.totem)}<Totem id={r.totem!} size={30} />{/if}</span>
+            <span class="tslot">{#if totemDef(r.totem)}<Personaje id={r.totem!} size={24} />{/if}</span>
             <span class="grow"><strong>{r.number}</strong> · {r.channel === 'impreso' ? '🖨️' : '📱'} {r.player_name ?? ''}</span>
             <select aria-label="Tótem del cartón nº {r.number}" value={r.totem ?? ''} onchange={(e) => setTotem(r, e.currentTarget.value)}>
               <option value="">Sin tótem</option>
@@ -163,5 +163,5 @@
   .assign { max-height: 360px; overflow: auto; display: grid; gap: .3rem; font-size: .9em; }
   .arow { display: flex; align-items: center; gap: .5rem; }
   .arow select { width: auto; max-width: 11rem; padding: .25rem .4rem; font-size: .85rem; }
-  .tslot { width: 30px; height: 30px; flex: none; }
+  .tslot { width: 24px; height: 34px; flex: none; }
 </style>

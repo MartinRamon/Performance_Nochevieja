@@ -6,7 +6,7 @@
   import { LivePlayer, type CantoKind, type LiveState, type LiveStatus } from '../lib/live';
   import type { PublicEvent } from '../lib/types';
   import BingoCard from '../components/BingoCard.svelte';
-  import Totem from '../components/Totem.svelte';
+  import Personaje, { type Reaccion } from '../components/Personaje.svelte';
   import TotemPicker from '../components/TotemPicker.svelte';
   import { moodText, totemDef, totemStatus } from '../lib/totems';
 
@@ -31,7 +31,8 @@
   let token = $state<string | null>(null);
   let pickTotem = $state<string | null>(null);
   let changing = $state(false);
-  let poke = $state(0);
+  let reac = $state<Reaccion | null>(null);
+  let tapTimes: number[] = [];
   let tapHint = $state('');
 
   const mineKey = $derived(`bingo:mycard:${slug}`);
@@ -102,10 +103,13 @@
     line: !!number && liveState.line.includes(number), bingo: !!number && liveState.bingo.includes(number),
   }) : null);
 
-  async function tapTotem() {
-    if (!live || !number) return;
-    if (await live.toque(number)) { poke++; tapHint = ''; }
-    else tapHint = live.status === 'online' ? 'Espera unos segundos para volver a tocarlo.' : 'Sin conexión con el bombo.';
+  // Cada toque se ve al momento en el móvil; a la pantalla llegan agrupados (como mucho uno por segundo).
+  function tapTotem() {
+    if (!number) return;
+    const t = performance.now();
+    tapTimes = [...tapTimes.filter((x) => t - x < 1200), t];
+    reac = { seq: (reac?.seq ?? 0) + 1, n: tapTimes.length };
+    tapHint = live?.toque(number) ? '' : 'Sin conexión con el bombo: solo lo ves tú.';
   }
   async function saveTotem(e: Event) {
     e.preventDefault();
@@ -169,12 +173,12 @@
     <h2 class="evname">{ev.name}</h2>
     {#if totem}
       <div class="me">
-        <button class="tap" onclick={tapTotem} aria-label="Tocar mi tótem: se mueve en la pantalla grande" disabled={liveStatus !== 'online'}>
-          <Totem id={totem} mood={status?.mood ?? 'reposo'} crown={status?.crown ?? null} size={84} {poke} />
+        <button class="tap" onclick={tapTotem} aria-label="Tocar mi personaje: reacciona en la pantalla grande">
+          <Personaje id={totem} mood={status?.mood ?? 'reposo'} crown={status?.crown ?? null} size={92} react={reac} />
         </button>
         <div class="grow">
           <strong>{status ? moodText(status) : totemDef(totem)?.name}</strong>
-          <span class="hint">{tapHint || (liveStatus === 'online' ? 'Tócalo para que salte en la pantalla grande.' : '')}</span>
+          <span class="hint">{tapHint || (liveStatus === 'online' ? 'Tócalo: reacciona en la pantalla grande. Varios toques seguidos, reacción más grande.' : '')}</span>
           {#if token}<button class="secondary small" onclick={() => { pickTotem = totem; changing = true; }}>Cambiar tótem</button>{/if}
         </div>
       </div>
@@ -224,8 +228,8 @@
   .me { display: flex; align-items: center; gap: .9rem; margin: 0 0 .8rem; }
   .me .grow { display: grid; gap: .2rem; justify-items: start; }
   .me strong { font-size: 1.05rem; }
-  .tap { padding: 0; background: none; box-shadow: none; border-radius: 50%; }
-  .tap:disabled { opacity: 1; cursor: default; }
+  .tap { padding: 1.4rem 0 0; background: none; box-shadow: none; border-radius: 16px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .tap:active { transform: none; }
   .modal { position: fixed; inset: 0; z-index: 25; background: rgba(5,2,18,.8); display: grid; place-items: center; padding: 1rem; }
   .box { width: min(440px, 96vw); background: #1b0b33; }
   .live { text-align: center; margin: .6rem 0 0; }
