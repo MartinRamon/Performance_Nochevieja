@@ -72,7 +72,18 @@ export interface CardRow {
   player_name: string | null;
   channel: 'digital' | 'impreso' | null;
   claimed_at: string | null;
+  totem: string | null; // identificador del tótem elegido (catálogo en el frontend)
 }
+
+/** Resultado de pedir un cartón: el número y una clave privada del jugador que permite
+ * cambiar después su tótem sin tener cuenta. */
+export interface ClaimedCard {
+  number: number;
+  token: string;
+}
+
+/** Identificador de tótem: minúsculas, dígitos y guiones (mismo patrón que en SQL). */
+export const TOTEM_ID_RE = /^[a-z0-9-]{1,24}$/;
 
 export interface NewItem {
   kind: ItemKind;

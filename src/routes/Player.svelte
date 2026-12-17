@@ -3,6 +3,7 @@
   import { backend } from '../lib/backend';
   import { COLS, ROWS, generateCards, type Card } from '../lib/cards';
   import { burst } from '../lib/fx';
+  import { LivePlayer, type CantoKind, type LiveState, type LiveStatus } from '../lib/live';
   import type { PublicEvent } from '../lib/types';
   import BingoCard from '../components/BingoCard.svelte';
 
@@ -16,6 +17,12 @@
   const emptyMarks = () => Array.from({ length: ROWS }, () => Array(COLS).fill(false) as boolean[]);
   let marks = $state<boolean[][]>(emptyMarks());
   let shout = $state<string | null>(null);
+  let shoutSent = $state<'sending' | 'sent' | 'failed' | null>(null);
+  // Tiempo real (opcional: sin él se sigue marcando a mano)
+  let live = $state.raw<LivePlayer | null>(null);
+  let liveStatus = $state<LiveStatus>('connecting');
+  let liveState = $state.raw<LiveState | null>(null);
+  const lastBall = $derived(liveState?.drawn.at(-1) ?? null);
 
   const mineKey = $derived(`bingo:mycard:${slug}`);
   const marksKey = $derived(ev?.card_seed && number ? `bingo:marks:${slug}:${ev.card_seed}:${number}` : '');
@@ -56,9 +63,10 @@
     busy = true; error = '';
     try {
       localStorage.setItem('bingo:player', name.trim());
-      const n = await backend.claimCard(slug, name.trim());
-      localStorage.setItem(mineKey, JSON.stringify({ number: n, seed: ev!.card_seed }));
-      number = n;
+      const c = await backend.claimCard(slug, name.trim());
+      // El token permite cambiar el tótem de este cartón más adelante.
+      localStorage.setItem(mineKey, JSON.stringify({ number: c.number, seed: ev!.card_seed, token: c.token }));
+      number = c.number;
       burst(0.7);
     } catch (err) {
       error = (err as Error).message;
@@ -77,11 +85,23 @@
     marks = emptyMarks();
     localStorage.setItem(marksKey, JSON.stringify(marks));
   }
-  function doShout(what: string) {
-    shout = what;
+  async function doShout(kind: CantoKind) {
+    shout = kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!';
     burst(1);
     navigator.vibrate?.([80, 60, 80]);
+    if (!live || !number) { shoutSent = 'failed'; return; }
+    shoutSent = 'sending';
+    shoutSent = (await live.canto(number, kind)) ? 'sent' : 'failed';
   }
+
+  $effect(() => {
+    const seed = ev?.card_seed;
+    if (!seed || !number) return;
+    const lp = new LivePlayer(backend.openLive(slug, 'player'), seed);
+    lp.onChange(() => { liveStatus = lp.status; liveState = lp.state; });
+    live = lp;
+    return () => { lp.close(); live = null; };
+  });
 
   onMount(() => {
     load();
@@ -108,10 +128,16 @@
   {:else if card}
     <h2 class="evname">{ev.name}</h2>
     <BingoCard number={number} grid={card.grid} series={card.series} marked={marks} winningRows={myRows} eventName={ev.name} interactive onToggle={toggle} />
+    <p class="live hint" class:on={liveStatus === 'online'}>
+      {#if liveStatus === 'online'}
+        📡 Conectado al bombo{#if liveState?.drawn.length}{` · han salido ${liveState.drawn.length} · última: `}<strong>{lastBall}</strong>{/if}
+      {:else if liveStatus === 'connecting'}📡 Conectando con el bombo…
+      {:else}Sin conexión con el bombo: puedes seguir marcando a mano.{/if}
+    </p>
     <p class="hint">Toca un número cuando lo canten en la pantalla. Línea: una fila completa; bingo: los 15 números.</p>
     <div class="row shout-btns">
-      <button class="pink grow" onclick={() => doShout('¡LÍNEA!')}>¡LÍNEA!</button>
-      <button class="grow" onclick={() => doShout('¡BINGO!')}>¡BINGO!</button>
+      <button class="pink grow" onclick={() => doShout('linea')}>¡LÍNEA!</button>
+      <button class="grow" onclick={() => doShout('bingo')}>¡BINGO!</button>
     </div>
     <p class="row foot"><span class="hint grow">{myRows.length ? `Tienes ${myRows.length} fila(s) completa(s) marcada(s).` : ''}</span><button class="secondary small" onclick={clearMarks}>Borrar marcas</button></p>
   {/if}
@@ -121,7 +147,7 @@
   <button class="shout" onclick={() => (shout = null)}>
     <span class="what">{shout}</span>
     <span class="num">Cartón nº {number}</span>
-    <span class="hint">Enséñaselo al organizador · toca para cerrar</span>
+    <span class="hint">{shoutSent === 'sent' ? '✓ Aviso enviado a la pantalla' : shoutSent === 'sending' ? 'Avisando a la pantalla…' : 'Enséñaselo al organizador'} · toca para cerrar</span>
   </button>
 {/if}
 
@@ -129,6 +155,8 @@
   .player { padding-top: 1rem; }
   .evname { text-align: center; color: var(--gold); font-size: 1.2rem; }
   .shout-btns { margin-top: 1rem; }
+  .live { text-align: center; margin: .6rem 0 0; }
+  .live.on { color: var(--green); }
   .shout-btns button { justify-content: center; font-family: var(--font-display); font-size: 1.4rem; padding: .7em; }
   .foot { margin-top: 1rem; }
   .shout {

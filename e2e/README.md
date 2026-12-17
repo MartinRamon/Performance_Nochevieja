@@ -27,3 +27,7 @@ VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && node e2e/hevc.cjs
 ```
 
 Nota: si el navegador no decodifica el vídeo pero sí el audio (caso HEVC con AAC), no se dispara `error`; los eventos de carga llegan con normalidad y solo `videoWidth === 0` delata el problema.
+
+## Tiempo real contra Supabase
+
+`e2e/live-realtime.cjs` comprueba los permisos y la entrega de los canales `bombo:<evento>` y `sala:<evento>` contra el proyecto real (ver `docs/SETUP.md`, apartado «Tiempo real»). La prueba en modo demo (`e2e/run.cjs`) cubre el mismo flujo con `BroadcastChannel` entre pestañas.

@@ -3,13 +3,14 @@
 import { get, set, del } from 'idb-keyval';
 import { cryptoRng, randomCode, shuffle } from '../rng';
 import { TOTAL_BALLS } from '../cards';
-import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type Item, type NewItem } from '../types';
+import { DEFAULT_SETTINGS, TOTEM_ID_RE, type BingoEvent, type CardRow, type Item, type NewItem } from '../types';
+import type { LiveLink, LiveStatus } from '../live';
 import { BackendError, type Backend } from './types';
 
 interface Db {
   events: BingoEvent[];
   items: Item[];
-  cards: (CardRow & { event_id: string })[];
+  cards: (CardRow & { event_id: string; player_token?: string | null })[];
 }
 
 const DB_KEY = 'demo:db';
@@ -136,7 +137,7 @@ export function createDemoBackend(): Backend {
         Object.assign(e, { frozen: true, num_cards: numCards, card_seed: crypto.randomUUID() });
         db.cards = db.cards.filter((c) => c.event_id !== eventId);
         for (let n = 1; n <= numCards; n++) {
-          db.cards.push({ event_id: eventId, number: n, player_name: null, channel: null, claimed_at: null });
+          db.cards.push({ event_id: eventId, number: n, player_name: null, channel: null, claimed_at: null, totem: null, player_token: null });
         }
       });
     },
@@ -148,7 +149,8 @@ export function createDemoBackend(): Backend {
       });
     },
     async listCards(eventId) {
-      return (await load()).cards.filter((c) => c.event_id === eventId).sort((a, b) => a.number - b.number);
+      return (await load()).cards.filter((c) => c.event_id === eventId).sort((a, b) => a.number - b.number)
+        .map(({ number, player_name, channel, claimed_at, totem }) => ({ number, player_name, channel, claimed_at, totem: totem ?? null }));
     },
     async markPrinted(eventId, from, to) {
       await mutate((db) => db.cards.forEach((c) => {
@@ -180,15 +182,52 @@ export function createDemoBackend(): Backend {
         db.items.push({ ...item, id: crypto.randomUUID(), event_id: e.id, status: 'pending', ball_number: null, created_at: now() });
       });
     },
-    async claimCard(slug, playerName) {
+    async claimCard(slug, playerName, totem = null) {
+      if (totem != null && !TOTEM_ID_RE.test(totem)) throw new BackendError('Tótem no válido');
       return mutate((db) => {
         const e = eventBySlug(db, slug);
         if (!e.frozen) throw new BackendError('Los cartones todavía no están generados');
         const c = db.cards.filter((x) => x.event_id === e.id && !x.channel).sort((a, b) => a.number - b.number)[0];
         if (!c) throw new BackendError('No quedan cartones libres');
-        Object.assign(c, { channel: 'digital', claimed_at: now(), player_name: playerName.trim().slice(0, 40) || null });
-        return c.number;
+        const token = crypto.randomUUID();
+        Object.assign(c, { channel: 'digital', claimed_at: now(), player_name: playerName.trim().slice(0, 40) || null, totem, player_token: token });
+        return { number: c.number, token };
       });
+    },
+    async setCardTotem(slug, card, token, totem) {
+      if (totem != null && !TOTEM_ID_RE.test(totem)) throw new BackendError('Tótem no válido');
+      await mutate((db) => {
+        const e = eventBySlug(db, slug);
+        const c = db.cards.find((x) => x.event_id === e.id && x.number === card);
+        if (!c) throw new BackendError('Cartón no encontrado');
+        // En demo el organizador es quien usa el navegador: token null equivale a organizador.
+        if (token != null && c.player_token !== token) throw new BackendError('No autorizado');
+        c.totem = totem;
+      });
+    },
+
+    // En demo todo ocurre en un navegador: BroadcastChannel comunica sus pestañas
+    // (bombo en una, cartón en otra) con la misma semántica de canales que Supabase.
+    openLive(slug, role): LiveLink {
+      const listen = new BroadcastChannel(`bingo-live:${role === 'host' ? 'sala' : 'bombo'}:${slug}`);
+      const out = new BroadcastChannel(`bingo-live:${role === 'host' ? 'bombo' : 'sala'}:${slug}`);
+      const msgCbs: ((event: string, payload: unknown) => void)[] = [];
+      listen.onmessage = (m) => {
+        const d = m.data as { event?: unknown; payload?: unknown };
+        if (typeof d?.event === 'string') msgCbs.forEach((cb) => cb(d.event as string, d.payload));
+      };
+      let closed = false;
+      return {
+        onMessage(cb) { msgCbs.push(cb); },
+        // Asíncrono, como en Supabase: quien se registra recibe el estado tras su constructor.
+        onStatus(cb: (s: LiveStatus) => void) { queueMicrotask(() => { if (!closed) cb('online'); }); },
+        async send(event, payload) {
+          if (closed) return false;
+          out.postMessage({ event, payload: JSON.parse(JSON.stringify(payload)) });
+          return true;
+        },
+        close() { closed = true; listen.close(); out.close(); },
+      };
     },
   };
 }

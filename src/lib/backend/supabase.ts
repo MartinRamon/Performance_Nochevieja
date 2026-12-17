@@ -1,6 +1,7 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
+import type { LiveLink, LiveStatus } from '../live';
 import { randomCode } from '../rng';
-import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type EventPatch, type Item, type ItemPatch, type NewItem, type PublicEvent, type UploadContext } from '../types';
+import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type ClaimedCard, type EventPatch, type Item, type ItemPatch, type NewItem, type PublicEvent, type UploadContext } from '../types';
 import { BackendError, type Backend } from './types';
 
 const BUCKET = 'media';
@@ -107,7 +108,7 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       fail((await sb.rpc('unfreeze_event', { p_event_id: eventId })).error);
     },
     async listCards(eventId) {
-      const { data, error } = await sb.from('cards').select('number, player_name, channel, claimed_at')
+      const { data, error } = await sb.from('cards').select('number, player_name, channel, claimed_at, totem')
         .eq('event_id', eventId).order('number');
       fail(error);
       return (data ?? []) as CardRow[];
@@ -137,10 +138,64 @@ export function createSupabaseBackend(url: string, key: string): Backend {
       await ensureSession();
       fail((await sb.rpc('submit_item', { p_slug: slug, p_code: code, p_item: item })).error);
     },
-    async claimCard(slug, playerName) {
-      const { data, error } = await sb.rpc('claim_card', { p_slug: slug, p_name: playerName });
+    async claimCard(slug, playerName, totem = null) {
+      const { data, error } = await sb.rpc('claim_card', { p_slug: slug, p_name: playerName, p_totem: totem });
       fail(error);
-      return data as number;
+      return data as ClaimedCard;
+    },
+    async setCardTotem(slug, card, token, totem) {
+      fail((await sb.rpc('set_card_totem', { p_slug: slug, p_number: card, p_token: token, p_totem: totem })).error);
+    },
+
+    // Canales privados de Supabase Realtime (Broadcast); permisos por RLS sobre
+    // realtime.messages (supabase/schema.sql). El móvil abre una sesión anónima porque
+    // sin sesión el cliente se identifica con la clave pública, que no es un JWT.
+    openLive(slug, role): LiveLink {
+      const msgCbs: ((event: string, payload: unknown) => void)[] = [];
+      const statusCbs: ((s: LiveStatus) => void)[] = [];
+      let status: LiveStatus = 'connecting';
+      let closed = false;
+      let listen: RealtimeChannel | null = null;
+      let out: RealtimeChannel | null = null;
+      const setStatus = (st: LiveStatus) => {
+        if (closed || st === status) return;
+        status = st;
+        statusCbs.forEach((cb) => cb(st));
+      };
+      const listenTopic = role === 'host' ? `sala:${slug}` : `bombo:${slug}`;
+      const sendTopic = role === 'host' ? `bombo:${slug}` : `sala:${slug}`;
+
+      const ready = (async () => {
+        if (role === 'player') await ensureSession();
+        else if (!(await sb.auth.getSession()).data.session) throw new BackendError('Sin sesión de organizador');
+        await sb.realtime.setAuth(); // token de la sesión antes de unirse (lo pide la autorización de Realtime)
+        if (closed) return;
+        listen = sb.channel(listenTopic, { config: { private: true } });
+        listen.on('broadcast', { event: '*' }, (m) => msgCbs.forEach((cb) => cb(m.event, m.payload)));
+        // El cliente reintenta solo la unión tras un error; la retrollamada se repite en cada intento.
+        listen.subscribe((st) => {
+          setStatus(st === 'SUBSCRIBED' ? 'online' : 'offline');
+        });
+        out = sb.channel(sendTopic, { config: { private: true } });
+        // La TV se une al canal del bombo para enviar por WebSocket. El móvil no se une a la
+        // sala (no recibe lo de los demás): envía por REST, que solo requiere permiso de envío.
+        if (role === 'host') out.subscribe();
+      })().catch(() => setStatus('offline'));
+
+      return {
+        onMessage(cb) { msgCbs.push(cb); },
+        onStatus(cb) { statusCbs.push(cb); cb(status); },
+        async send(event, payload) {
+          await ready;
+          if (!out || closed) return false;
+          if (out.state === 'joined') return (await out.send({ type: 'broadcast', event, payload })) === 'ok';
+          return out.httpSend(event, payload).then(() => true, () => false);
+        },
+        close() {
+          closed = true;
+          for (const ch of [listen, out]) if (ch) sb.removeChannel(ch);
+        },
+      };
     },
   };
 }

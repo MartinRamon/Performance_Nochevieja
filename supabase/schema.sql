@@ -78,6 +78,11 @@ create table if not exists public.cards (
   claimed_at timestamptz,
   primary key (event_id, number)
 );
+-- Tótem del jugador (identificador del catálogo del frontend) y clave privada que recibe
+-- el móvil al pedir el cartón, para poder cambiar después su tótem sin tener cuenta.
+alter table public.cards add column if not exists totem text
+  check (totem is null or totem ~ '^[a-z0-9-]{1,24}$');
+alter table public.cards add column if not exists player_token uuid;
 
 -- ---------- Permisos de tabla ----------
 -- Desde el 30/05/2026 Supabase no concede permisos automáticos sobre las tablas
@@ -170,10 +175,13 @@ begin
 end $$;
 
 -- Asigna el cartón libre de menor número (concurrencia segura con SKIP LOCKED).
-create or replace function public.claim_card(p_slug text, p_name text) returns int
+-- Devuelve {number, token}: el token permite al móvil cambiar su tótem (set_card_totem).
+drop function if exists public.claim_card(text, text); -- versión anterior (devolvía int)
+create or replace function public.claim_card(p_slug text, p_name text, p_totem text default null) returns jsonb
 language plpgsql volatile security definer set search_path = public as $$
-declare e public.events; v_num int;
+declare e public.events; v_num int; v_token uuid := gen_random_uuid();
 begin
+  if p_totem is not null and p_totem !~ '^[a-z0-9-]{1,24}$' then raise exception 'Tótem no válido'; end if;
   select * into e from public.events where slug = p_slug;
   if e.id is null then raise exception 'Evento no encontrado'; end if;
   if not e.frozen then raise exception 'Los cartones todavía no están generados'; end if;
@@ -182,9 +190,25 @@ begin
    order by number limit 1 for update skip locked;
   if v_num is null then raise exception 'No quedan cartones libres'; end if;
   update public.cards set channel = 'digital', claimed_at = now(),
-         player_name = nullif(left(trim(coalesce(p_name, '')), 40), '')
+         player_name = nullif(left(trim(coalesce(p_name, '')), 40), ''),
+         totem = p_totem, player_token = v_token
    where event_id = e.id and number = v_num;
-  return v_num;
+  return jsonb_build_object('number', v_num, 'token', v_token);
+end $$;
+
+-- Cambia el tótem de un cartón: el jugador con su token o el organizador (p_token null),
+-- que así asigna tótem también a los cartones impresos.
+create or replace function public.set_card_totem(p_slug text, p_number int, p_token uuid, p_totem text) returns void
+language plpgsql volatile security definer set search_path = public as $$
+declare e public.events;
+begin
+  if p_totem is not null and p_totem !~ '^[a-z0-9-]{1,24}$' then raise exception 'Tótem no válido'; end if;
+  select * into e from public.events where slug = p_slug;
+  if e.id is null then raise exception 'Evento no encontrado'; end if;
+  update public.cards set totem = p_totem
+   where event_id = e.id and number = p_number
+     and (public.is_admin() or (p_token is not null and player_token = p_token));
+  if not found then raise exception 'Cartón inexistente o sin permiso para cambiar su tótem'; end if;
 end $$;
 
 -- Números de bola: al generar los cartones se reparten al azar los números 1–90 entre
@@ -287,7 +311,30 @@ grant execute on function public.get_public_event(text) to anon, authenticated;
 grant execute on function public.get_upload_context(text, text) to anon, authenticated;
 revoke all on function public.submit_item(text, text, jsonb) from public, anon;
 grant execute on function public.submit_item(text, text, jsonb) to authenticated;
-grant execute on function public.claim_card(text, text) to anon, authenticated;
+grant execute on function public.claim_card(text, text, text) to anon, authenticated;
+grant execute on function public.set_card_totem(text, int, uuid, text) to anon, authenticated;
+
+-- ---------- Tiempo real: canales privados de Broadcast ----------
+-- «bombo:<slug>»: la pantalla del bombo publica el estado de la partida; lo reciben todos.
+-- «sala:<slug>»: los móviles avisan a la pantalla (toques, cantos); solo la recibe el
+-- organizador, así cada aviso no se reparte a todos los teléfonos.
+-- Los móviles abren sesión anónima (rol authenticated, como en las subidas).
+-- Realtime comprueba estas reglas al unirse a un canal y al enviar por REST, no en cada
+-- mensaje. RLS ya está activado en realtime.messages: no ejecutar ALTER TABLE sobre ella.
+drop policy if exists bingo_bombo_leer on realtime.messages;
+create policy bingo_bombo_leer on realtime.messages for select to authenticated
+  using (realtime.messages.extension = 'broadcast' and (select realtime.topic()) like 'bombo:%');
+drop policy if exists bingo_bombo_enviar on realtime.messages;
+create policy bingo_bombo_enviar on realtime.messages for insert to authenticated
+  with check (realtime.messages.extension = 'broadcast' and (select realtime.topic()) like 'bombo:%'
+              and (select public.is_admin()));
+drop policy if exists bingo_sala_leer on realtime.messages;
+create policy bingo_sala_leer on realtime.messages for select to authenticated
+  using (realtime.messages.extension = 'broadcast' and (select realtime.topic()) like 'sala:%'
+         and (select public.is_admin()));
+drop policy if exists bingo_sala_enviar on realtime.messages;
+create policy bingo_sala_enviar on realtime.messages for insert to authenticated
+  with check (realtime.messages.extension = 'broadcast' and (select realtime.topic()) like 'sala:%');
 
 -- ---------- Almacenamiento: bucket privado "media" ----------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
