@@ -3,12 +3,12 @@
 //
 // Capas, de abajo arriba (como los comportamientos de Adobe Character Animator o las capas
 // procedurales de reposo de los juegos):
-//   1. Base: postura de presentador (micrófono al pecho, brazo libre suelto).
+//   1. Base: postura de presentador (brazos sueltos, peso repartido).
 //   2. Reposo: respiración, cambio de peso, balanceo, mirada que se mueve sola, parpadeo y,
-//      cada pocos segundos, un tic (pajarita, golpecito al micro, mirar el reloj…).
+//      cada pocos segundos, un tic (pajarita, aplauso, mirar el reloj…).
 //   3. Desplazamiento: anda a saltitos por el escenario (sin ciclo de andar, como en la animación
 //      de recortables, que mueve piezas entre poses en lugar de dibujar pasos).
-//   4. Habla: micrófono a la boca y gestos sincronizados con las palabras, con reglas al estilo de
+//   4. Habla: gestos con las dos manos sincronizados con las palabras, con reglas al estilo de
 //      BEAT (Cassell et al., SIGGRAPH 2001): señala la bola al decir el número y a la persona al
 //      nombrarla; «beats» (golpes de mano), cejas y cabeceo en las palabras con énfasis. Cada
 //      gesto tiene preparación, golpe, mantenimiento y retirada (fases de Kendon y McNeill).
@@ -23,20 +23,22 @@ export type Mano = 'abierta' | 'senala' | 'puno' | 'palma' | 'pulgar';
 
 /**
  * Canales numéricos de la postura. Distancias en anchos del presentador (y hacia abajo); ángulos en
- * grados. Brazos: `hombro` 0 = colgando, 90 = en horizontal hacia fuera, 180 = hacia arriba;
+ * grados. Brazos (`iz`, izquierda del espectador; `br`, derecha, la que señala): `hombro` 0 = colgando, 90 = en horizontal hacia fuera, 180 = hacia arriba;
  * `codo` 0 = recto, positivo = doblado hacia el cuerpo.
  */
 export const CANALES = [
   'x', 'y', 'giro', 'inclina', 'aplasta', 'paso', 'respira',
   'cabInclina', 'cabGiro', 'cabNod', 'mirX', 'mirY', 'parpado', 'cejaI', 'cejaD',
-  'micHombro', 'micCodo', 'brHombro', 'brCodo',
+  'izHombro', 'izCodo', 'brHombro', 'brCodo',
 ] as const;
 export type Canal = (typeof CANALES)[number];
 export type Num = Record<Canal, number>;
 
 export interface Postura extends Num {
   emocion: Emocion;
+  /** Mano derecha (la que señala) e izquierda. */
   mano: Mano;
+  manoIzq: Mano;
   boca: Visema;
   hablando: boolean;
 }
@@ -47,17 +49,17 @@ export interface Punto { dx: number; dy: number }
 export const BASE: Num = {
   x: 0, y: 0, giro: 0, inclina: 0, aplasta: 0, paso: 0, respira: 0.5,
   cabInclina: 0, cabGiro: 0, cabNod: 0, mirX: 0, mirY: 0, parpado: 0, cejaI: 0, cejaD: 0,
-  micHombro: 4, micCodo: 128, brHombro: 10, brCodo: 22,
+  izHombro: 10, izCodo: 22, brHombro: 10, brCodo: 22,
 };
 
 export const LIMITES: Record<Canal, [number, number]> = {
   x: [-3, 6], y: [-0.4, 1.6], giro: [-1, 1], inclina: [-25, 25], aplasta: [-0.25, 0.25], paso: [-1, 1], respira: [0, 1],
   cabInclina: [-30, 30], cabGiro: [-1, 1], cabNod: [-12, 12], mirX: [-1, 1], mirY: [-1, 1], parpado: [0, 1],
-  cejaI: [-1, 1], cejaD: [-1, 1], micHombro: [-35, 185], micCodo: [-10, 165], brHombro: [-30, 185], brCodo: [-10, 165],
+  cejaI: [-1, 1], cejaD: [-1, 1], izHombro: [-35, 185], izCodo: [-10, 165], brHombro: [-30, 185], brCodo: [-10, 165],
 };
 
-/** Micrófono a la boca (al hablar, como un presentador real). */
-const MIC_BOCA = { micHombro: -28, micCodo: 138 };
+/** Al hablar, las manos suben un poco por delante del cuerpo (postura de presentador). */
+const HABLA_IZ = { izHombro: 20, izCodo: 48 };
 /** Canales que las acciones suman en lugar de sustituir (desplazamientos sobre la posición del escenario). */
 const ADITIVOS = new Set<Canal>(['x', 'y', 'cabNod']);
 /** Hombro del brazo libre respecto al centro del cuerpo. */
@@ -124,6 +126,7 @@ export interface Clip {
   sale?: number;
   muestra: (ms: number) => Partial<Num>;
   mano?: Mano | ((ms: number) => Mano | undefined);
+  manoIzq?: Mano;
   emocion?: Emocion | ((ms: number) => Emocion | undefined);
 }
 
@@ -143,7 +146,7 @@ const suma = (...ps: Partial<Num>[]) => {
   return o;
 };
 
-const brazosArriba = claves([[0, { micHombro: 40, micCodo: 90, brHombro: 40, brCodo: 80 }], [140, { micHombro: 168, micCodo: 12, brHombro: 168, brCodo: 12 }]]);
+const brazosArriba = claves([[0, { izHombro: 40, izCodo: 90, brHombro: 40, brCodo: 80 }], [140, { izHombro: 168, izCodo: 12, brHombro: 168, brCodo: 12 }]]);
 
 export const ACCIONES = {
   saludar: {
@@ -151,18 +154,18 @@ export const ACCIONES = {
     muestra: (ms) => ({ brHombro: 150, brCodo: 28 + 24 * osc(ms, 380), cabInclina: 7, cejaI: 0.5, cejaD: 0.5 }),
   },
   celebrar: {
-    dur: 1900, entra: 90, mano: 'puno', emocion: 'risa',
+    dur: 1900, entra: 90, mano: 'puno', manoIzq: 'puno', emocion: 'risa',
     muestra: (ms) => suma(
       brazosArriba(ms),
-      { micHombro: 6 * osc(ms, 260), brHombro: 6 * osc(ms, 260, 1.5), cabInclina: 8 * osc(ms, 520), cejaI: 1, cejaD: 1 },
+      { izHombro: 6 * osc(ms, 260), brHombro: 6 * osc(ms, 260, 1.5), cabInclina: 8 * osc(ms, 520), cejaI: 1, cejaD: 1 },
       salto(ms, 0, 0.16), salto(ms, 650, 0.1),
     ),
   },
   bingo: {
-    dur: 3400, entra: 90, mano: 'puno', emocion: 'risa',
+    dur: 3400, entra: 90, mano: 'puno', manoIzq: 'puno', emocion: 'risa',
     muestra: (ms) => suma(
       brazosArriba(ms),
-      { micHombro: 8 * osc(ms, 240), brHombro: 8 * osc(ms, 240, 1.5), cejaI: 1, cejaD: 1 },
+      { izHombro: 8 * osc(ms, 240), brHombro: 8 * osc(ms, 240, 1.5), cejaI: 1, cejaD: 1 },
       // vuelta sobre sí mismo (perfil, espalda, perfil): la cabeza va por delante
       ms > 1500 && ms < 2500 ? { giro: Math.sin(((ms - 1500) / 1000) * 2 * Math.PI), cabGiro: Math.sin(((ms - 1420) / 1000) * 2 * Math.PI) } : {},
       salto(ms, 0, 0.2), salto(ms, 600, 0.14), salto(ms, 2600, 0.18),
@@ -171,18 +174,18 @@ export const ACCIONES = {
   linea: {
     dur: 1500, mano: 'puno', emocion: 'alegre',
     muestra: (ms) => suma(
-      { brHombro: 70 + 30 * Math.max(0, osc(ms, 360)), brCodo: 125, cejaI: 0.7, cejaD: 0.7, cabNod: 4 * Math.max(0, osc(ms, 360)) },
+      { brHombro: 70 + 30 * Math.max(0, osc(ms, 360)), brCodo: 125, izHombro: 16, izCodo: 70, cejaI: 0.7, cejaD: 0.7, cabNod: 4 * Math.max(0, osc(ms, 360)) },
       salto(ms, 0, 0.1),
     ),
   },
   sorpresa: {
-    dur: 1200, entra: 60, mano: 'abierta', emocion: 'sorpresa',
+    dur: 1200, entra: 60, mano: 'abierta', manoIzq: 'abierta', emocion: 'sorpresa',
     muestra: claves([
-      [0, { x: 0, y: 0, aplasta: 0.1, inclina: 0, brHombro: 20, micHombro: 20 }],
-      [120, { x: -0.07, y: -0.1, aplasta: -0.16, inclina: -9, brHombro: 125, brCodo: 55, micHombro: 70, micCodo: 70, cejaI: 1, cejaD: 1 }],
+      [0, { x: 0, y: 0, aplasta: 0.1, inclina: 0, brHombro: 20, izHombro: 20 }],
+      [120, { x: -0.07, y: -0.1, aplasta: -0.16, inclina: -9, brHombro: 125, brCodo: 55, izHombro: 150, izCodo: 95, cejaI: 1, cejaD: 1 }], // la izquierda, junto a la cara (no se sale de escena)
       [330, { y: 0, aplasta: 0.08 }],
       [450, { aplasta: 0 }],
-      [900, { x: -0.07, inclina: -5, brHombro: 110 }],
+      [900, { x: -0.07, inclina: -5, brHombro: 110, izHombro: 140 }],
       [1200, { x: 0, inclina: 0 }],
     ]),
   },
@@ -191,24 +194,25 @@ export const ACCIONES = {
     muestra: (ms) => ({
       cabGiro: ms < 1100 ? 0.45 * osc(ms, 360) : 0,
       brHombro: 72, brCodo: 112 + 16 * osc(ms, 300),
+      izHombro: 42, izCodo: 118, // mano en la cadera
       cejaI: -0.6, cejaD: -0.6, y: 0.025, inclina: 3,
     }),
   },
   tension: {
-    dur: 2800, mano: 'puno', emocion: 'tensa',
+    dur: 2800, mano: 'puno', manoIzq: 'puno', emocion: 'tensa',
     muestra: (ms) => ({
-      brHombro: 22, brCodo: 128 + 7 * osc(ms, 160),
+      brHombro: 22, brCodo: 128 + 7 * osc(ms, 160), izHombro: 22, izCodo: 128 - 7 * osc(ms, 160),
       mirX: 0.15 + 0.7 * Math.sin(ms / 700), mirY: 0.35, cabGiro: 0.25 * Math.sin(ms / 700 - 0.4),
       inclina: 4, cejaI: 0.7, cejaD: -0.2,
     }),
   },
   encoger: {
-    dur: 1700, mano: 'palma', emocion: 'neutra',
+    dur: 1700, mano: 'palma', manoIzq: 'palma', emocion: 'neutra',
     muestra: claves([
-      [0, { brHombro: 10, brCodo: 22, y: 0, cabInclina: 0 }],
-      [220, { brHombro: 58, brCodo: 98, y: -0.025, cabInclina: 13, cejaI: 0.9, cejaD: 0.9 }],
-      [1200, { brHombro: 56, brCodo: 96, y: -0.02, cabInclina: 11 }],
-      [1700, { brHombro: 10, brCodo: 22, y: 0, cabInclina: 0, cejaI: 0, cejaD: 0 }],
+      [0, { brHombro: 10, brCodo: 22, izHombro: 10, izCodo: 22, y: 0, cabInclina: 0 }],
+      [220, { brHombro: 58, brCodo: 98, izHombro: 58, izCodo: 98, y: -0.025, cabInclina: 13, cejaI: 0.9, cejaD: 0.9 }],
+      [1200, { brHombro: 56, brCodo: 96, izHombro: 56, izCodo: 96, y: -0.02, cabInclina: 11 }],
+      [1700, { brHombro: 10, brCodo: 22, izHombro: 10, izCodo: 22, y: 0, cabInclina: 0, cejaI: 0, cejaD: 0 }],
     ]),
   },
   presentar: {
@@ -223,12 +227,12 @@ export const ACCIONES = {
   },
   reir: {
     dur: 1300, emocion: 'risa',
-    muestra: (ms) => ({ y: -0.012 * Math.abs(osc(ms, 300)), cabInclina: -6 + 3 * osc(ms, 300), inclina: 2 * osc(ms, 300), brHombro: 18, brCodo: 70 }),
+    muestra: (ms) => ({ y: -0.012 * Math.abs(osc(ms, 300)), cabInclina: -6 + 3 * osc(ms, 300), inclina: 2 * osc(ms, 300), brHombro: 18, brCodo: 70, izHombro: 18, izCodo: 74 }),
   },
   /** Cuenta atrás: mira la bola y se frota las manos (hasta que salga el número). */
   anticipar: {
-    dur: Infinity, entra: 200, sale: 160, mano: 'puno', emocion: 'tensa',
-    muestra: (ms) => ({ brHombro: 20, brCodo: 126 + 8 * osc(ms, 170), inclina: 5, cejaI: 0.6, cejaD: 0.6, aplasta: 0.02 * osc(ms, 600) }),
+    dur: Infinity, entra: 200, sale: 160, mano: 'puno', manoIzq: 'puno', emocion: 'tensa',
+    muestra: (ms) => ({ brHombro: 20, brCodo: 126 + 8 * osc(ms, 170), izHombro: 20, izCodo: 126 - 8 * osc(ms, 170), inclina: 5, cejaI: 0.6, cejaD: 0.6, aplasta: 0.02 * osc(ms, 600) }),
   },
   /** Durante un vídeo o audio: a un lado, agachado, mirando la pantalla. */
   agachado: {
@@ -240,9 +244,10 @@ export const ACCIONES = {
     dur: 1300, mano: 'puno', emocion: 'neutra',
     muestra: (ms) => ({ brHombro: 14, brCodo: 150 + 6 * osc(ms, 240), cabInclina: -6, mirY: 0.45, cabNod: 3 }),
   },
-  golpeMic: {
-    dur: 1200, mano: 'senala',
-    muestra: (ms) => ({ micHombro: 30, micCodo: 96, brHombro: 26, brCodo: 118 + 10 * Math.max(0, osc(ms, 300)), cabInclina: 9, mirX: -0.35, mirY: 0.35 }),
+  /** Aplaude un par de veces (como quien anima al público). */
+  aplaudir: {
+    dur: 1300, mano: 'palma', manoIzq: 'palma', emocion: 'alegre',
+    muestra: (ms) => ({ brHombro: 28, brCodo: 112 + 12 * Math.max(0, osc(ms, 260)), izHombro: 28, izCodo: 112 + 12 * Math.max(0, osc(ms, 260)), cabNod: 3 * Math.max(0, osc(ms, 260)), cejaI: 0.4, cejaD: 0.4 }),
   },
   balanceo: {
     dur: 2400, emocion: 'alegre',
@@ -264,7 +269,7 @@ export const ACCIONES = {
   },
 } satisfies Record<string, Clip>;
 export type Accion = keyof typeof ACCIONES;
-const TICS: Accion[] = ['pajarita', 'golpeMic', 'balanceo', 'reloj', 'guino'];
+const TICS: Accion[] = ['pajarita', 'aplaudir', 'balanceo', 'reloj', 'guino'];
 
 // ---------- habla ----------
 
@@ -568,6 +573,7 @@ export class Actor {
 
     const p: Num = { ...BASE };
     let mano: Mano = 'abierta';
+    let manoIzq: Mano = 'abierta';
     let emocion: Emocion = 'alegre';
 
     // 3. desplazamiento a saltitos
@@ -580,7 +586,9 @@ export class Actor {
       p.y -= 0.045 * Math.sin(Math.PI * fase);
       p.paso = Math.floor(pasoT) % 2 ? 0.8 : -0.8;
       p.inclina += 5 * dir;
+      // braceo alterno al saltar
       p.brHombro += 22; p.brCodo += 30 * Math.sin(Math.PI * fase);
+      p.izHombro += 22; p.izCodo += 30 * Math.sin(Math.PI * (fase + 0.5));
     }
     if (!this.calma) p.aplasta += 0.12 * campana(t - this.aterrizaje, 200);
 
@@ -590,7 +598,7 @@ export class Actor {
     p.paso += k * 0.25 * Math.sin((2 * Math.PI * t) / 6500);
     p.cabInclina += k * (2.5 + 2 * e) * ruido(t / 1700, 2);
     p.brHombro += k * 4 * ruido(t / 1900, 3);
-    p.micHombro += k * 3 * ruido(t / 2100, 4);
+    p.izHombro += k * 3 * ruido(t / 2100, 4);
 
     // atención: mirada (sacadas a cámara o vistazos a la fila / la bola)
     if (t > this.focoHasta) { this.foco = null; this.focoT = t; this.focoHasta = Infinity; }
@@ -648,8 +656,9 @@ export class Actor {
     if (h) {
       const tau = t - h.t0;
       const wm = rampa(tau, 0, 150) * (h.cierre != null ? 1 - rampa(t - h.cierre, 0, 300) : 1);
-      p.micHombro = lerp(p.micHombro, MIC_BOCA.micHombro, wm);
-      p.micCodo = lerp(p.micCodo, MIC_BOCA.micCodo, wm);
+      // las manos se adelantan un poco mientras habla
+      p.izHombro = lerp(p.izHombro, HABLA_IZ.izHombro, wm);
+      p.izCodo = lerp(p.izCodo, HABLA_IZ.izCodo, wm);
       p.cabInclina += k * 2.5 * Math.sin(tau / 230) * wm;
       const cortado = h.cierre != null ? 1 - rampa(t - h.cierre, 0, 300) : 1;
       for (const g of h.gestos) {
@@ -663,6 +672,13 @@ export class Actor {
         p.brHombro = lerp(p.brHombro, brazo.hombro, w);
         p.brCodo = lerp(p.brCodo, brazo.codo, w);
         if (w > 0.5) mano = brazo.mano;
+        // Habla con las dos manos: la izquierda acompaña golpes y preguntas (algo menos),
+        // pero no los deícticos, que son solo de la derecha.
+        if (g.tipo !== 'deictico') {
+          p.izHombro = lerp(p.izHombro, brazo.hombro * 0.9, w);
+          p.izCodo = lerp(p.izCodo, brazo.codo, w);
+          if (w > 0.5) manoIzq = brazo.mano;
+        }
         if (brazo.mira && w > 0.3) {
           // durante un deíctico mira lo que señala y luego vuelve a cámara
           if (this.foco !== brazo.mira) this.mirar(brazo.mira, Math.max(300, 700 - r));
@@ -688,13 +704,14 @@ export class Actor {
         const m = typeof a.c.mano === 'function' ? a.c.mano(ms) : a.c.mano;
         const em = typeof a.c.emocion === 'function' ? a.c.emocion(ms) : a.c.emocion;
         if (m) mano = m;
+        if (a.c.manoIzq) manoIzq = a.c.manoIzq;
         if (em) emocion = em;
       }
     }
 
     if (this.calma) { p.aplasta *= 0.3; p.paso *= 0.3; }
     for (const c of CANALES) p[c] = clamp(p[c], LIMITES[c][0], LIMITES[c][1]);
-    return { ...p, emocion, mano, boca: this.boca, hablando: this.hablando };
+    return { ...p, emocion, mano, manoIzq, boca: this.boca, hablando: this.hablando };
   }
 
   /** Brazo libre para un gesto del habla, `r` ms respecto a su golpe. */

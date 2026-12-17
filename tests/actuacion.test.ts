@@ -58,17 +58,19 @@ describe('gestos del habla (reglas tipo BEAT)', () => {
 });
 
 describe('actor', () => {
-  it('parpadea antes de hablar y lleva el micro a la boca', () => {
+  it('parpadea antes de hablar y gesticula con las dos manos', () => {
     const s = escena();
     s.avanza(4000);
     s.a.hablar('¡El 15! La niña bonita.');
-    const ps = s.avanza(400);
+    const ps = s.avanza(1500);
     expect(ps.slice(0, 3).some((p) => p.parpado === 1)).toBe(true);
-    expect(ps[ps.length - 1].micHombro).toBeLessThan(BASE.micHombro - 20); // el codo cruza por delante del pecho
     expect(ps[ps.length - 1].hablando).toBe(true);
+    // los golpes de la frase mueven también la mano izquierda, con su propia forma
+    expect(Math.max(...ps.map((p) => p.izHombro))).toBeGreaterThan(BASE.izHombro + 20);
+    expect(ps.some((p) => p.manoIzq !== 'abierta')).toBe(true);
     s.a.finHabla();
-    const despues = s.avanza(800);
-    expect(despues[despues.length - 1].micHombro).toBeGreaterThan(BASE.micHombro - 12);
+    const despues = s.avanza(1200);
+    expect(Math.abs(despues[despues.length - 1].izHombro - BASE.izHombro)).toBeLessThan(8);
     expect(despues[despues.length - 1].hablando).toBe(false);
   });
 
@@ -81,6 +83,7 @@ describe('actor', () => {
     const ps = s.avanza(g.ms + 300);
     const p = ps[ps.length - 1];
     expect(p.mano).toBe('senala');
+    expect(p.manoIzq).not.toBe('senala'); // señala solo con la derecha
     expect(p.brHombro).toBeGreaterThan(100); // hacia arriba a la derecha
     expect(p.mirX).toBeGreaterThan(0.4);
   });
@@ -144,7 +147,7 @@ describe('actor', () => {
   it('en reposo hace algún tic cada pocos segundos', () => {
     const s = escena();
     const ps = s.avanza(25_000);
-    // un tic se nota en el brazo libre (pajarita, reloj, micro…) o en el balanceo
+    // un tic se nota en el brazo libre (pajarita, reloj, aplauso…) o en el balanceo
     expect(ps.some((p) => Math.abs(p.brCodo - BASE.brCodo) > 40 || Math.abs(p.inclina) > 4)).toBe(true);
     // y parpadea varias veces
     let parpadeos = 0;

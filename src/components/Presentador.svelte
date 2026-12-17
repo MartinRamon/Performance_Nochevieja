@@ -7,10 +7,13 @@
 </script>
 
 <script lang="ts">
-  // Presentador de recortables: solo dibuja la postura que calcula el actor (src/lib/actuacion.ts).
-  // Piezas planas de cartulina con borde blanco de tijera y sombra entre capas; se muestrea a
-  // 12 fotogramas por segundo, como la animación de recortes. Dos cabezas: dibujada o con foto
-  // (la foto se parte por la mandíbula, que baja al hablar).
+  // Presentador de recortables de cartulina: solo dibuja la postura que calcula el actor
+  // (src/lib/actuacion.ts). Rasgos del género: piezas planas sin contorno, color de papel con
+  // fibra y sombra en el borde; cabeza enorme apoyada en el cuerpo, sin cuello; piernas cortas y
+  // manos de manopla; ojos ovalados con pupila de punto, cejas de tira de papel y boca que
+  // aletea; vistas que se sustituyen (frente, 3/4) en lugar de girar suavemente. Personaje
+  // propio: presentador de gala con tupé, bigote fino, pajarita; habla con las dos manos.
+  // Dos cabezas: dibujada o con foto (la foto se parte por la mandíbula, que baja al hablar).
   import { onDestroy, onMount } from 'svelte';
   import { Actor, BASE, type Mano, type Postura } from '../lib/actuacion';
 
@@ -25,14 +28,21 @@
   } = $props();
 
   const uid = `pr${++seq}`;
-  const ink = '#2a1238';
-  const skin = '#f4c39c';
-  const guante = '#fff';
+  // Colores de cartulina
+  const C = {
+    piel: '#f2c49c', pielSombra: '#dea27c', mejilla: '#f0908c', pelo: '#3a2316', peloBrillo: '#5b3a24',
+    ojo: '#fbf8ef', pupila: '#16101a', ceja: '#2c1a10', boca: '#4a1323', lengua: '#d6536b', diente: '#fbf8ef',
+    camisa: '#f5f0e2', pajarita: '#d3312c', pajaritaNudo: '#a8221f', pantalon: '#2b2745', zapato: '#17141d',
+    panuelo: '#ff4fa3',
+  };
+  const T = $derived(traje === 'lentejuelas'
+    ? { chaqueta: `url(#${uid}-lente)`, manga: '#d8a01c', solapa: '#2a1840', boton: '#2a1840' }
+    : { chaqueta: '#2a2944', manga: '#2a2944', solapa: '#15142a', boton: '#e2b33a' });
 
   const reducido = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const propio = new Actor({ calma: reducido });
   const yo = $derived(actor ?? propio);
-  let p = $state<Postura>({ ...BASE, emocion: 'alegre', mano: 'abierta', boca: 'X', hablando: false });
+  let p = $state<Postura>({ ...BASE, emocion: 'alegre', mano: 'abierta', manoIzq: 'abierta', boca: 'X', hablando: false });
 
   // ---- reloj a saltos (12 fps) ----
   let tick: ReturnType<typeof setInterval> | undefined;
@@ -42,59 +52,56 @@
   });
   onDestroy(() => clearInterval(tick));
 
-  // ---- geometría (viewBox 0 -44 200 356; pies en y≈300) ----
+  // ---- geometría (viewBox 0 -44 200 356; hombros en y=176; pies en y≈298) ----
   const L1 = 40, L2 = 36;
-  const ancho = $derived(1 - 0.28 * Math.abs(p.giro)); // el cuerpo se estrecha al girar (vista de 3/4)
-  const desp = $derived(p.giro * 9); // detalles del pecho hacia donde gira
-  const hombroI = $derived(100 - 40 * ancho + desp * 0.6);
-  const hombroD = $derived(100 + 40 * ancho + desp * 0.6);
-  const respira = $derived(1 + 0.02 * (p.respira - 0.5));
-  // cabeza: rasgos desplazados según el giro (la nariz más que los ojos: perspectiva de recortable)
-  const fx = $derived(p.cabGiro * 15);
-  const cabAncho = $derived(1 - 0.1 * Math.abs(p.cabGiro));
+  // Vistas sustituidas, no giros continuos: el cuerpo tiene frente, 3/4 y perfil; la cabeza, pasos de 1/4.
+  const qb = $derived(Math.round(p.giro * 2) / 2);
+  const qc = $derived(Math.round(p.cabGiro * 4) / 4);
+  const ancho = $derived(1 - 0.2 * Math.abs(qb) - (Math.abs(qb) === 1 ? 0.12 : 0));
+  const desp = $derived(qb * 12);
+  const hombroI = $derived(100 - 40 * ancho + desp * 0.5);
+  const hombroD = $derived(100 + 40 * ancho + desp * 0.5);
+  const respira = $derived(1 + 0.022 * (p.respira - 0.5));
+  const fx = $derived(qc * 26); // los rasgos se corren hacia donde mira
   const abre = { X: 0, M: 0, E: 5, O: 8, A: 13 } as const;
   const jaw = $derived(abre[p.boca]);
-  const jawY = $derived(20 + ajuste.mandibula * 144);
-  const color = $derived(traje === 'lentejuelas' ? '#d99d18' : '#1d1a2e');
+  const jawY = $derived(18 + ajuste.mandibula * 148);
   const pasoI = $derived(Math.min(0, p.paso) * 7);
   const pasoD = $derived(-Math.max(0, p.paso) * 7);
+  // Cejas: inclinación según la emoción (grados; positivo = extremo interior abajo)
+  // Con sorpresa los ojos se quedan muy abiertos (sin parpadeo)
+  const parpado = $derived(p.emocion === 'sorpresa' ? 0 : p.parpado);
+  const cejaAng = $derived(p.emocion === 'pena' ? -16 : p.emocion === 'tensa' ? 12 : p.emocion === 'sorpresa' ? -4 : 0);
 </script>
 
 {#snippet mano(m: Mano, y: number)}
   <g transform="translate(0 {y})">
     {#if m === 'palma'}
-      <path d="M-12 -8 Q0 -12 12 -8 Q16 6 11 16 Q0 24 -11 16 Q-16 6 -12 -8Z" fill={guante} stroke={ink} stroke-width="2" />
-      <path d="M-5 14 L-6 24 M0 15 L0 26 M5 14 L6 24" stroke={ink} stroke-width="5" stroke-linecap="round" />
-      <path d="M-5 14 L-6 24 M0 15 L0 26 M5 14 L6 24" stroke={guante} stroke-width="2.6" stroke-linecap="round" />
+      <rect x="-13" y="-8" width="26" height="26" rx="11" fill={C.piel} />
+      <rect x="-19" y="-6" width="10" height="16" rx="5" fill={C.piel} transform="rotate(-25 -14 2)" />
+      <path d="M-4 10 v8 M4 10 v8" stroke={C.pielSombra} stroke-width="2" stroke-linecap="round" />
     {:else if m === 'abierta'}
-      <circle r="11.5" fill={guante} stroke={ink} stroke-width="2" />
-      <path d="M-6 8 L-7 16 M0 9 L0 18 M6 8 L7 16" stroke={ink} stroke-width="5" stroke-linecap="round" />
-      <path d="M-6 8 L-7 16 M0 9 L0 18 M6 8 L7 16" stroke={guante} stroke-width="2.6" stroke-linecap="round" />
+      <rect x="-11" y="-8" width="22" height="24" rx="10" fill={C.piel} />
+      <rect x="-16" y="-5" width="9" height="13" rx="4.5" fill={C.piel} transform="rotate(-20 -11 1)" />
     {:else}
       {#if m === 'senala'}
-        <rect x="-3.5" y="2" width="7" height="22" rx="3.5" fill={guante} stroke={ink} stroke-width="2" />
+        <rect x="-3.5" y="4" width="7" height="20" rx="3.5" fill={C.piel} />
       {:else if m === 'pulgar'}
-        <rect x="6" y="-14" width="7" height="16" rx="3.5" fill={guante} stroke={ink} stroke-width="2" />
+        <rect x="7" y="-16" width="7" height="16" rx="3.5" fill={C.piel} />
       {/if}
-      <circle r="10.5" fill={guante} stroke={ink} stroke-width="2" />
-      <path d="M-6 4 Q-3 7 0 4 Q3 7 6 4" fill="none" stroke={ink} stroke-width="1.6" />
+      <rect x="-10.5" y="-8" width="21" height="19" rx="8" fill={C.piel} />
+      <path d="M-5 4 h10" stroke={C.pielSombra} stroke-width="2" stroke-linecap="round" />
     {/if}
   </g>
 {/snippet}
 
-{#snippet brazo(lado: number, x: number, hombro: number, codo: number, m: Mano, mic: boolean)}
+{#snippet brazo(lado: number, x: number, hombro: number, codo: number, m: Mano)}
   <g transform="translate({x} 176) scale({lado} 1) rotate({-hombro})">
-    <rect x="-9" y="-7" width="18" height={L1 + 14} rx="9" fill={color} />
+    <rect x="-10" y="-8" width="20" height={L1 + 15} rx="9" fill={T.manga} />
     <g transform="translate(0 {L1}) rotate({codo})">
-      <rect x="-8.5" y="-6" width="17" height={L2 + 6} rx="8.5" fill={color} />
-      <rect x="-9" y={L2 - 8} width="18" height="7" rx="3" fill="#fff8ec" />
-      {#if mic}
-        <rect x="-4" y={L2 + 4} width="8" height="30" rx="3" fill="#555" />
-        <circle cx="0" cy={L2 + 38} r="9" fill="#222" /><path d="M-6 {L2 + 35} h12 M-6 {L2 + 40} h12" stroke="#666" stroke-width="1.5" />
-        {@render mano('puno', L2 + 6)}
-      {:else}
-        {@render mano(m, L2 + 6)}
-      {/if}
+      <rect x="-9.5" y="-6" width="19" height={L2 + 4} rx="8.5" fill={T.manga} />
+      <rect x="-10" y={L2 - 6} width="20" height="7" rx="2" fill={C.camisa} />
+      {@render mano(m, L2 + 8)}
     </g>
   </g>
 {/snippet}
@@ -102,157 +109,175 @@
 <div class="pres" class:agachado={p.y > 0.5} class:hablando={p.hablando} style="--w:{size}px; transform: translateX({p.x * size}px)">
   <svg viewBox="0 -44 200 356" aria-hidden="true">
     <defs>
-      <!-- Cartulina: bordes irregulares, borde blanco de tijera, sombra y fibra -->
+      <!-- Cartulina: corte algo irregular, sombra en el borde y fibra del papel (sin contornos) -->
       <filter id="{uid}-papel" x="-15%" y="-15%" width="130%" height="130%">
-        <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="ruido" />
-        <feDisplacementMap in="SourceGraphic" in2="ruido" scale="3" xChannelSelector="R" yChannelSelector="G" result="pieza" />
-        <feMorphology in="pieza" operator="dilate" radius="2.4" result="ancho" />
-        <feFlood flood-color="#fff8ec" />
-        <feComposite in2="ancho" operator="in" result="borde" />
-        <feOffset in="borde" dx="2.5" dy="4" result="desplazada" />
-        <feColorMatrix in="desplazada" type="matrix" values="0 0 0 0 0.08  0 0 0 0 0.02  0 0 0 0 0.12  0 0 0 0.45 0" result="sombra" />
-        <feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="1" seed="3" result="grano" />
-        <feColorMatrix in="grano" type="matrix" values="0 0 0 0 0.25  0 0 0 0 0.15  0 0 0 0 0.1  0 0 0 0.35 -0.08" result="fibra0" />
+        <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="7" result="ruido" />
+        <feDisplacementMap in="SourceGraphic" in2="ruido" scale="2.4" xChannelSelector="R" yChannelSelector="G" result="pieza" />
+        <feOffset in="pieza" dx="1.6" dy="2.6" result="desplazada" />
+        <feColorMatrix in="desplazada" type="matrix" values="0 0 0 0 0.05  0 0 0 0 0.02  0 0 0 0 0.08  0 0 0 0.42 0" result="sombra" />
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="3" result="grano" />
+        <feColorMatrix in="grano" type="matrix" values="0 0 0 0 0.2  0 0 0 0 0.12  0 0 0 0 0.08  0 0 0 0.28 -0.06" result="fibra0" />
         <feComposite in="fibra0" in2="pieza" operator="in" result="fibra" />
-        <feMerge><feMergeNode in="sombra" /><feMergeNode in="borde" /><feMergeNode in="pieza" /><feMergeNode in="fibra" /></feMerge>
+        <feMerge><feMergeNode in="sombra" /><feMergeNode in="pieza" /><feMergeNode in="fibra" /></feMerge>
       </filter>
-      <pattern id="{uid}-lente" width="9" height="9" patternUnits="userSpaceOnUse">
-        <rect width="9" height="9" fill="#e7ae22" />
-        <circle cx="2.5" cy="2.5" r="2.2" fill="#ffd95a" /><circle cx="7" cy="7" r="2.2" fill="#f7c948" />
+      <!-- Piezas pequeñas de la cara: sombra más corta -->
+      <filter id="{uid}-fino" x="-30%" y="-30%" width="160%" height="160%">
+        <feOffset in="SourceGraphic" dx="0.8" dy="1.3" result="d" />
+        <feColorMatrix in="d" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.03  0 0 0 0 0.08  0 0 0 0.35 0" result="s" />
+        <feMerge><feMergeNode in="s" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+      <pattern id="{uid}-lente" width="10" height="10" patternUnits="userSpaceOnUse">
+        <rect width="10" height="10" fill="#d8a01c" />
+        <circle cx="2.5" cy="2.5" r="2" fill="#f4cb4d" /><circle cx="7.5" cy="7.5" r="2" fill="#efbd36" />
       </pattern>
-      <clipPath id="{uid}-cara"><ellipse cx="100" cy="92" rx="62" ry="72" /></clipPath>
-      <clipPath id="{uid}-arriba"><rect x="0" y="-20" width="200" height={jawY + 20} /></clipPath>
+      <clipPath id="{uid}-ojo"><ellipse rx="16" ry="20" /></clipPath>
+      <clipPath id="{uid}-cara"><ellipse cx="100" cy="94" rx="68" ry="74" /></clipPath>
+      <clipPath id="{uid}-arriba"><rect x="0" y="-30" width="200" height={jawY + 30} /></clipPath>
       <clipPath id="{uid}-abajo"><rect x="0" y={jawY} width="200" height="200" /></clipPath>
     </defs>
 
     <!-- Sombra en el suelo: no sube con el salto, se encoge -->
-    <ellipse cx="100" cy="302" rx={58 * (1 - Math.min(0.5, Math.max(0, -p.y) * 2.5))} ry="7" fill="rgba(10,0,20,.35)" />
+    <ellipse cx="100" cy="300" rx={56 * (1 - Math.min(0.5, Math.max(0, -p.y) * 2.5))} ry="7" fill="rgba(10,0,20,.35)" />
 
-    <g transform="translate(0 {p.y * 200}) translate(100 300) rotate({p.inclina}) scale({1 + p.aplasta * 0.5} {1 - p.aplasta}) translate(-100 -300)">
-      <!-- Piernas y zapatos (alterna los pies al andar) -->
+    <g transform="translate(0 {p.y * 200}) translate(100 298) rotate({p.inclina}) scale({1 + p.aplasta * 0.5} {1 - p.aplasta}) translate(-100 -298)">
+      <!-- Piernas cortas y zapatos (alterna los pies al andar) -->
       <g filter="url(#{uid}-papel)">
-        <g transform="translate({p.giro * 4} {pasoI})">
-          <rect x="74" y="250" width="22" height="46" fill="#1f1b3a" /><ellipse cx={80 + p.giro * 6} cy="299" rx="19" ry="8" fill="#111" />
+        <g transform="translate({qb * 4} {pasoI})">
+          <rect x="72" y="252" width="25" height="40" fill={C.pantalon} />
+          <ellipse cx={82 - 4 + qb * 8} cy="294" rx="19" ry="8" fill={C.zapato} />
         </g>
-        <g transform="translate({p.giro * 4} {pasoD})">
-          <rect x="104" y="250" width="22" height="46" fill="#1f1b3a" /><ellipse cx={120 + p.giro * 6} cy="299" rx="19" ry="8" fill="#111" />
+        <g transform="translate({qb * 4} {pasoD})">
+          <rect x="103" y="252" width="25" height="40" fill={C.pantalon} />
+          <ellipse cx={118 + 4 + qb * 8} cy="294" rx="19" ry="8" fill={C.zapato} />
         </g>
       </g>
 
-      <!-- Cuerpo (respira; se estrecha al girar) -->
-      <g filter="url(#{uid}-papel)" transform="translate(100 266) scale({ancho} {respira}) translate(-100 -266)">
-        <path d="M56 168 Q100 154 144 168 L152 262 Q100 272 48 262Z" fill={traje === 'lentejuelas' ? `url(#${uid}-lente)` : '#1d1a2e'} />
+      <!-- Cuerpo: chaqueta, camisa, solapas, pajarita y pañuelo (respira; se estrecha al girar) -->
+      <g filter="url(#{uid}-papel)" transform="translate(100 262) scale({ancho} {respira}) translate(-100 -262)">
+        <path d="M56 166 Q100 154 144 166 L152 258 Q100 268 48 258Z" fill={T.chaqueta} />
         <g transform="translate({desp} 0)">
-          <path d="M86 160 L114 160 L100 216Z" fill="#fff" />
-          <path d="M84 162 L100 216 L74 196 L80 170Z M116 162 L100 216 L126 196 L120 170Z" fill={traje === 'lentejuelas' ? '#2a1238' : '#0e0c1a'} />
-          <path d="M86 166 L100 172 L86 178Z M114 166 L100 172 L114 178Z" fill="#e0313b" /><circle cx="100" cy="172" r="4" fill="#b81d2a" />
-          <circle cx="100" cy="230" r="3.4" fill={traje === 'lentejuelas' ? ink : '#f7c948'} /><circle cx="100" cy="246" r="3.4" fill={traje === 'lentejuelas' ? ink : '#f7c948'} />
-          {#if traje === 'esmoquin'}<path d="M128 182 l8 -6 l3 6Z" fill="#e0313b" />{/if}
+          <path d="M84 156 L116 156 L100 214Z" fill={C.camisa} />
+          {#if qb < 1}<path d="M84 158 L100 214 L74 198 L76 168Z" fill={T.solapa} />{/if}
+          {#if qb > -1}<path d="M116 158 L100 214 L126 198 L124 168Z" fill={T.solapa} />{/if}
+          <circle cx="100" cy="228" r="3.6" fill={T.boton} /><circle cx="100" cy="244" r="3.6" fill={T.boton} />
+          {#if qb > -1}<path d="M122 196 l12 -3 l-2 9 l-12 0Z" fill={C.panuelo} />{/if}
         </g>
       </g>
 
-      <!-- Cabeza (pivota en el cuello) -->
-      <g transform="translate({p.giro * 6} {p.cabNod}) rotate({p.cabInclina} 100 160)">
-        <g transform="translate(100 98) scale({cabAncho} 1) translate(-100 -98)">
-          {#if variante === 'foto' && foto}
-            <g filter="url(#{uid}-papel)">
-              <!-- Hueco de la boca, que se ve al bajar la mandíbula -->
-              <ellipse cx="100" cy={jawY + 2} rx="26" ry={3 + jaw * 0.9} fill="#3a0c1e" />
+      <!-- Cabeza enorme apoyada en el cuerpo (pivota abajo) -->
+      <g transform="translate({qb * 6} {p.cabNod}) rotate({p.cabInclina} 100 166)">
+        {#if variante === 'foto' && foto}
+          <g filter="url(#{uid}-papel)">
+            <ellipse cx="100" cy="94" rx="72" ry="78" fill={C.piel} />
+            <!-- Hueco de la boca, que se ve al bajar la mandíbula -->
+            <ellipse cx="100" cy={jawY + 2} rx="28" ry={3 + jaw * 0.9} fill="#3a0c1e" />
+            <g clip-path="url(#{uid}-cara)">
+              <g clip-path="url(#{uid}-arriba)">
+                <image href={foto} x="32" y="18" width="136" height="152" preserveAspectRatio="xMidYMid slice"
+                  transform="translate(100 94) scale({ajuste.zoom}) translate(-100 -94) translate({ajuste.ox} {ajuste.oy})" />
+              </g>
+            </g>
+            <g transform="translate(0 {jaw})">
               <g clip-path="url(#{uid}-cara)">
-                <g clip-path="url(#{uid}-arriba)">
-                  <image href={foto} x="38" y="20" width="124" height="144" preserveAspectRatio="xMidYMid slice"
-                    transform="translate(100 92) scale({ajuste.zoom}) translate(-100 -92) translate({ajuste.ox} {ajuste.oy})" />
-                </g>
-              </g>
-              <g transform="translate(0 {jaw})">
-                <g clip-path="url(#{uid}-cara)">
-                  <g clip-path="url(#{uid}-abajo)">
-                    <image href={foto} x="38" y="20" width="124" height="144" preserveAspectRatio="xMidYMid slice"
-                      transform="translate(100 92) scale({ajuste.zoom}) translate(-100 -92) translate({ajuste.ox} {ajuste.oy})" />
-                  </g>
+                <g clip-path="url(#{uid}-abajo)">
+                  <image href={foto} x="32" y="18" width="136" height="152" preserveAspectRatio="xMidYMid slice"
+                    transform="translate(100 94) scale({ajuste.zoom}) translate(-100 -94) translate({ajuste.ox} {ajuste.oy})" />
                 </g>
               </g>
             </g>
-          {:else}
-            <g filter="url(#{uid}-papel)">
-              <!-- orejas: la del lado hacia el que gira se esconde -->
-              {#if p.cabGiro < 0.35}<circle cx={37 + fx * 0.5} cy="104" r="13" fill={skin} />{/if}
-              {#if p.cabGiro > -0.35}<circle cx={163 + fx * 0.5} cy="104" r="13" fill={skin} />{/if}
-              <ellipse cx="100" cy="98" rx="64" ry="60" fill={skin} />
-              <path transform="translate({-fx * 0.4} 0)" d="M38 92 Q30 34 98 30 Q170 28 164 90 Q156 58 126 52 Q140 46 112 40 Q118 52 96 50 Q66 50 56 66 Q44 74 38 92Z" fill="#4a2a1a" />
+          </g>
+        {:else}
+          <!-- base: orejas, cabeza y pelo con tupé -->
+          <g filter="url(#{uid}-papel)">
+            {#if qc < 0.5}<ellipse cx={22 + fx * 0.6} cy="100" rx="11" ry="15" fill={C.pielSombra} />{/if}
+            {#if qc > -0.5}<ellipse cx={178 + fx * 0.6} cy="100" rx="11" ry="15" fill={C.pielSombra} />{/if}
+            <ellipse cx="100" cy="92" rx="79" ry="75" fill={C.piel} />
+            <g transform="translate({-fx * 0.35} 0)">
+              <path d="M24 84 Q20 22 92 14 Q168 8 178 80 Q170 52 150 44 Q128 36 104 42 Q74 48 56 46 Q36 52 24 84Z" fill={C.pelo} />
+              <!-- tupé -->
+              <path d="M58 46 Q46 6 96 -2 Q132 -6 138 22 Q118 8 96 16 Q74 24 72 46Z" fill={C.pelo} />
+              <path d="M78 22 Q92 6 116 6" fill="none" stroke={C.peloBrillo} stroke-width="5" stroke-linecap="round" />
+              <!-- patillas -->
+              <rect x="26" y="70" width="10" height="26" rx="4" fill={C.pelo} /><rect x="164" y="70" width="10" height="26" rx="4" fill={C.pelo} />
             </g>
-            <!-- Cara: ojos, cejas, nariz y boca sobre la cartulina -->
-            <g class="cara">
-              {#each [80, 120] as ex, i (i)}
-                {@const lejos = i === 0 ? Math.max(0, p.cabGiro) : Math.max(0, -p.cabGiro)}
-                {@const x = ex + fx}
-                {@const sx = 1 - 0.35 * lejos}
-                {@const ceja = i === 0 ? p.cejaI : p.cejaD}
-                {@const alto = p.emocion === 'sorpresa' ? 15 : 13}
-                <g transform="translate({x} 92) scale({sx} 1)">
-                  {#if p.parpado > 0.5}
-                    <path d="M-11 1 q11 7 22 0" fill="none" stroke={ink} stroke-width="3" stroke-linecap="round" />
-                  {:else if p.emocion === 'risa'}
-                    <path d="M-11 4 q11 -14 22 0" fill="none" stroke={ink} stroke-width="3.4" stroke-linecap="round" />
-                  {:else}
-                    <ellipse rx="11" ry={alto} fill="#fff" stroke={ink} stroke-width="2.4" />
-                    <circle cx={2 + p.mirX * 5} cy={2 + p.mirY * 5} r={p.emocion === 'sorpresa' ? 3.4 : 5} fill={ink} />
-                    {#if p.emocion === 'tensa' || p.emocion === 'pena'}
-                      <path d="M-12 {-alto - 1} H12 V{-alto * 0.25} Q0 {-alto * 0.1} -12 {-alto * 0.25}Z" fill={skin} stroke={ink} stroke-width="2" />
-                    {/if}
-                  {/if}
-                </g>
-                <!-- cejas: suben y bajan; con pena el extremo interior sube -->
-                {@const yb = 72 - 7 * ceja}
-                {@const inner = p.emocion === 'pena' ? -5 : p.emocion === 'tensa' && i === 1 ? 4 : 0}
-                {@const xi = i === 0 ? x + 13 * sx : x - 13 * sx}
-                {@const xo = i === 0 ? x - 13 * sx : x + 13 * sx}
-                <path d="M{xo} {yb} Q{x} {yb - 6} {xi} {yb + inner}" fill="none" stroke="#4a2a1a" stroke-width="6" stroke-linecap="round" />
-              {/each}
-              <circle cx={64 + fx} cy="118" r="10" fill="#ff8fa3" opacity=".55" /><circle cx={136 + fx} cy="118" r="10" fill="#ff8fa3" opacity=".55" />
-              <ellipse cx={100 + fx * 1.4} cy="110" rx="10" ry="8" fill="#e9907a" stroke={ink} stroke-width="1.6" />
-              <g transform="translate({100 + fx * 1.2} 133)">
-                {#if p.boca === 'A'}
-                  <path d="M-17 -5 Q0 -9 17 -5 Q13 22 0 24 Q-13 22 -17 -5Z" fill="#4a1530" stroke={ink} stroke-width="2" />
-                  <path d="M-14 -5 Q0 -8 14 -5 L13 0 Q0 -2 -13 0Z" fill="#fff" />
-                  <ellipse cx="0" cy="16" rx="8" ry="5" fill="#e0566f" />
-                {:else if p.boca === 'E'}
-                  <path d="M-18 -3 Q0 -6 18 -3 Q0 13 -18 -3Z" fill="#4a1530" stroke={ink} stroke-width="2" />
-                  <path d="M-14 -3 Q0 -5 14 -3 L12 1 Q0 -1 -12 1Z" fill="#fff" />
-                {:else if p.boca === 'O'}
-                  <ellipse cx="0" cy="4" rx="9" ry="12" fill="#4a1530" stroke={ink} stroke-width="2" />
-                {:else if p.boca === 'M'}
-                  <path d="M-12 1 H12" stroke={ink} stroke-width="4" stroke-linecap="round" />
-                {:else if p.emocion === 'risa'}
-                  <path d="M-19 -5 Q0 26 19 -5Z" fill="#4a1530" stroke={ink} stroke-width="2" />
-                  <path d="M-15 -4 Q0 -2 15 -4 L13 1 Q0 3 -13 1Z" fill="#fff" />
-                {:else if p.emocion === 'sorpresa'}
-                  <ellipse cx="0" cy="4" rx="7" ry="9" fill="#4a1530" stroke={ink} stroke-width="2" />
-                {:else if p.emocion === 'pena'}
-                  <path d="M-13 6 Q0 -4 13 6" fill="none" stroke={ink} stroke-width="3" stroke-linecap="round" />
-                {:else if p.emocion === 'tensa'}
-                  <path d="M-13 2 L-7 -1 L-2 3 L3 -1 L8 3 L13 0" fill="none" stroke={ink} stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
-                {:else if p.emocion === 'neutra'}
-                  <path d="M-11 2 Q0 4 11 1" fill="none" stroke={ink} stroke-width="3" stroke-linecap="round" />
+          </g>
+          <!-- rasgos (piezas pequeñas encima) -->
+          <g filter="url(#{uid}-fino)">
+            {#each [-1, 1] as lado, i (i)}
+              {@const lejos = lado < 0 ? Math.max(0, qc) : Math.max(0, -qc)}
+              {@const ex = 100 + lado * 21 + fx}
+              {@const sx = 1 - 0.38 * lejos}
+              {@const ceja = lado < 0 ? p.cejaI : p.cejaD}
+              {@const grande = p.emocion === 'sorpresa' ? 1.12 : 1}
+              <g transform="translate({ex} 88) scale({sx * grande} {grande})">
+                {#if p.emocion === 'risa' && parpado < 0.5}
+                  <path d="M-12 4 Q0 -12 12 4" fill="none" stroke={C.pupila} stroke-width="4.5" stroke-linecap="round" />
                 {:else}
-                  <path d="M-14 -2 Q0 8 14 -2" fill="none" stroke={ink} stroke-width="3" stroke-linecap="round" />
+                  <ellipse rx="16" ry="20" fill={C.ojo} />
+                  {#if parpado < 0.5}
+                    <circle cx={p.mirX * 8} cy={p.mirY * 9} r={p.emocion === 'sorpresa' ? 3 : 3.8} fill={C.pupila} />
+                  {/if}
+                  <g clip-path="url(#{uid}-ojo)">
+                    {#if parpado > 0.5}
+                      <rect x="-18" y="-22" width="36" height="44" fill={C.piel} />
+                      <path d="M-15 4 Q0 10 15 4" fill="none" stroke={C.pupila} stroke-width="3" stroke-linecap="round" />
+                    {:else if p.emocion === 'tensa' || p.emocion === 'pena'}
+                      <path d="M-18 -22 H18 V-4 Q0 {p.emocion === 'pena' ? -12 : 2} -18 -4Z" fill={C.piel} />
+                    {/if}
+                  </g>
                 {/if}
               </g>
-            </g>
-          {/if}
-          <!-- Gorro de cotillón -->
-          <g filter="url(#{uid}-papel)" transform="translate({-fx * 0.3} 0) rotate(18 124 34)">
-            <path d="M104 40 L126 -24 L146 38Z" fill="#ff4fa3" />
-            <path d="M108 30 L140 28 M112 16 L136 14 M117 2 L132 0" stroke="#f7c948" stroke-width="5" />
-            <circle cx="126" cy="-26" r="8" fill="#5be0ff" />
+              <!-- ceja: tira de papel -->
+              <rect x="-14" y="-3.5" width="28" height="7" rx="3.5" fill={C.ceja}
+                transform="translate({ex} {62 - 9 * ceja - (grande - 1) * 30}) rotate({-lado * cejaAng}) scale({sx} 1)" />
+            {/each}
+            <circle cx={54 + fx} cy="122" r="9" fill={C.mejilla} opacity=".7" /><circle cx={146 + fx} cy="122" r="9" fill={C.mejilla} opacity=".7" />
+            <ellipse cx={100 + fx * 1.5} cy="112" rx="9" ry="7" fill={C.pielSombra} />
           </g>
+          <!-- boca que aletea, bajo un bigote fino -->
+          <g filter="url(#{uid}-fino)" transform="translate({100 + fx * 1.3} 138) scale({1 - 0.2 * Math.abs(qc)} 1)">
+            {#if p.boca === 'A'}
+              <path d="M-19 -4 Q0 -8 19 -4 Q15 22 0 24 Q-15 22 -19 -4Z" fill={C.boca} />
+              <path d="M-16 -4 Q0 -7 16 -4 L15 1 Q0 -1 -15 1Z" fill={C.diente} />
+              <ellipse cx="0" cy="15" rx="9" ry="5" fill={C.lengua} />
+            {:else if p.boca === 'E'}
+              <path d="M-20 -3 Q0 -6 20 -3 Q0 14 -20 -3Z" fill={C.boca} />
+              <path d="M-16 -3 Q0 -5 16 -3 L14 1 Q0 -1 -14 1Z" fill={C.diente} />
+            {:else if p.boca === 'O'}
+              <ellipse cx="0" cy="5" rx="10" ry="13" fill={C.boca} />
+            {:else if p.boca === 'M'}
+              <rect x="-13" y="-1" width="26" height="5" rx="2.5" fill={C.boca} />
+            {:else if p.emocion === 'risa'}
+              <path d="M-22 -4 Q0 28 22 -4Z" fill={C.boca} />
+              <path d="M-18 -3 Q0 -1 18 -3 L16 2 Q0 4 -16 2Z" fill={C.diente} />
+              <ellipse cx="0" cy="13" rx="8" ry="4" fill={C.lengua} />
+            {:else if p.emocion === 'sorpresa'}
+              <ellipse cx="0" cy="6" rx="8" ry="10" fill={C.boca} />
+            {:else if p.emocion === 'pena'}
+              <path d="M-15 8 Q0 -4 15 8" fill="none" stroke={C.boca} stroke-width="5" stroke-linecap="round" />
+            {:else if p.emocion === 'tensa'}
+              <rect x="-15" y="-3" width="30" height="9" rx="3" fill={C.diente} />
+              <path d="M-15 1.5 H15 M-7 -3 V6 M0 -3 V6 M7 -3 V6" stroke={C.boca} stroke-width="1.6" />
+            {:else if p.emocion === 'neutra'}
+              <rect x="-12" y="0" width="24" height="5" rx="2.5" fill={C.boca} />
+            {:else}
+              <path d="M-17 -1 Q0 12 17 -1" fill="none" stroke={C.boca} stroke-width="5" stroke-linecap="round" />
+            {/if}
+            <path d="M-20 -9 Q-10 -15 0 -10 Q10 -15 20 -9 Q10 -8 0 -6 Q-10 -8 -20 -9Z" fill={C.pelo} />
+          </g>
+        {/if}
+        <!-- Gorro de cotillón -->
+        <g filter="url(#{uid}-papel)" transform="translate({-fx * 0.3} 0) rotate(20 132 14)">
+          <path d="M112 20 L134 -40 L156 18Z" fill="#ff4fa3" />
+          <path d="M116 8 L150 6 M121 -6 L146 -8 M126 -20 L141 -22" stroke="#f7c948" stroke-width="5" />
+          <circle cx="134" cy="-42" r="8" fill="#5be0ff" />
         </g>
       </g>
 
-      <!-- Brazos de dos piezas (hombro y codo), delante del cuerpo: micrófono a la izquierda, brazo libre a la derecha -->
+      <!-- Brazos de dos piezas (hombro y codo), delante del cuerpo; la derecha (del espectador) es la que señala -->
       <g filter="url(#{uid}-papel)">
-        {@render brazo(-1, hombroI, p.micHombro, p.micCodo, 'puno', true)}
-        {@render brazo(1, hombroD, p.brHombro, p.brCodo, p.mano, false)}
+        {@render brazo(-1, hombroI, p.izHombro, p.izCodo, p.manoIzq)}
+        {@render brazo(1, hombroD, p.brHombro, p.brCodo, p.mano)}
       </g>
     </g>
   </svg>
@@ -265,7 +290,7 @@
   .pres { position: relative; width: var(--w); height: calc(var(--w) * 1.78); line-height: 0; }
   svg { width: 100%; height: 100%; overflow: visible; }
   .bocadillo {
-    position: absolute; left: 62%; bottom: 86%; width: max-content; max-width: calc(var(--w) * 1.5);
+    position: absolute; left: 62%; bottom: 88%; width: max-content; max-width: calc(var(--w) * 1.5);
     font-family: var(--font-body, 'Fredoka', sans-serif); font-weight: 700; font-size: max(17px, calc(var(--w) * .1)); line-height: 1.2;
     color: #2a1238; background: #fff8ec; padding: .55em .8em; border-radius: .7em .7em .7em .15em;
     box-shadow: 4px 5px 0 rgba(20, 5, 30, .45); transform: rotate(-2deg); transform-origin: 0 100%;
