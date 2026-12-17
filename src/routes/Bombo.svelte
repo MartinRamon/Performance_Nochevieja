@@ -50,8 +50,8 @@
   let activos = $state<Record<number, boolean>>({});
   let reacSeq = 0;
   let reacTimes: number[] = [];
-  // Presentador (en pruebas: solo con ?presentador=1; su aspecto y voz se eligen en #/presentador)
-  const conPresentador = route.query.presentador === '1';
+  // Presentador: activo por defecto (?presentador=0 lo oculta); su aspecto y voz se eligen en #/presentador
+  const conPresentador = route.query.presentador !== '0';
   const presCfg = cargarConfig();
   const guion = new Guion();
   let presBoca = $state<Visema>('X');

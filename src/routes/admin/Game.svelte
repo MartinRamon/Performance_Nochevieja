@@ -40,7 +40,12 @@
         <li>Espera a que termine la precarga (los medios quedan guardados para funcionar sin red).</li>
         <li>Pulsa «Comenzar»: el navegador exige un clic para reproducir con sonido.</li>
       </ol>
-      <a class="btn" href={href(['bombo', event.slug])} target="_blank">Abrir pantalla del bombo ↗</a>
+      <p class="hint">El presentador sale por defecto. Su cabeza (dibujada o foto), traje y voz se guardan en el navegador: configúralo en el mismo equipo de la TV.</p>
+      <div class="acciones">
+        <a class="btn" href={href(['bombo', event.slug])} target="_blank">Abrir pantalla del bombo ↗</a>
+        <a class="btn secondary" href={href(['presentador'])} target="_blank">Configurar presentador ↗</a>
+        <a class="btn secondary" href={href(['bombo', event.slug], { presentador: 0 })} target="_blank">Bombo sin presentador ↗</a>
+      </div>
       <h4>Atajos de teclado</h4>
       <ul class="hint keys">
         <li><kbd>Espacio</kbd> pausar / continuar</li>
@@ -64,6 +69,7 @@
 
 <style>
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; align-items: start; }
+  .acciones { display: flex; flex-wrap: wrap; gap: .5rem; }
   kbd { background: var(--surface-strong); border-radius: 6px; padding: .05em .45em; border: 1px solid var(--border); }
   .keys { list-style: none; padding: 0; display: grid; gap: .3rem; }
 </style>
