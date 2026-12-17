@@ -92,6 +92,8 @@ Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor. El script mig
 - [ ] QR de cartones digitales visible para quien juegue con el móvil.
 - [ ] Regla de empates acordada (simulación con 20 jugadores: ~5 % de líneas y ~10 % de bingos con empate; la pantalla de comprobación admite dar por buenos varios cartones).
 
+Presentador: sale por defecto en el bombo, a la izquierda de la fila de personajes; anuncia las bolas y comenta cantos, líneas, bingo y falsas alarmas, y se calla durante vídeos y audios. Su cabeza (dibujada o foto recortada), traje y voz se configuran en `#/presentador` («Configurar presentador» en Partida) y se guardan **en ese navegador**: hazlo en el equipo de la TV. Para ocultarlo, abre el bombo con `?presentador=0` («Bombo sin presentador»). Con voz del navegador conviene elegir una voz «local» (en Windows, Microsoft Helena o Pablo): las voces «en red» de Chrome no informan de las palabras y la boca va peor sincronizada.
+
 Atajos en el bombo: `Espacio` pausa · `→` siguiente · `R` repetir · `V` comprobar cartón · `F` pantalla completa.
 
 ## 6. Limitaciones conocidas

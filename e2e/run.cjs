@@ -193,6 +193,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     check(true, 'el bombo abre el canal en directo');
     await shot(page, '09-bombo-listo');
     check((await page.locator('.fila .sitio').count()) === 2, `la fila del escenario muestra los 2 personajes asignados (${await page.locator('.fila .sitio').count()})`);
+    check(await page.locator('.presentador .pres, .presentador svg').count() > 0, 'el presentador aparece por defecto en el bombo');
     check(await page.locator('.fila [aria-label="Luis, cartón nº 7"]').count() === 1 && (await page.locator('.fila [data-card="7"] .nombre').innerText()) === 'Luis',
       'el personaje del jugador digital lleva su nombre');
     await page.locator('button.start').click({ force: true });
@@ -253,6 +254,8 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
       if (!shotMedia && await page.locator('.media').count()) {
         await sleep(700); await shot(page, '12-bombo-reproduccion');
         check(await page.locator('.fila.agachados').count() === 1, 'durante la reproducción la fila se agacha para no tapar el contenido');
+        const av = await page.locator('.media video, .media audio').count() > 0;
+        check(await page.locator('.presentador.fuera').count() === (av ? 1 : 0), av ? 'durante un vídeo o audio el presentador se aparta' : 'con imagen o texto el presentador sigue en escena');
         await page.keyboard.press('ArrowRight');
         await page.waitForSelector('.reveal .title'); await sleep(1300); await shot(page, '13-bombo-revelado');
         check(true, 'bola con contenido: número → reproducción → título');
