@@ -117,6 +117,22 @@ Un fichero JSON de frases con: disparador, condición, peso, enfriamiento y «no
 
 Prioridades de audio (Web Audio, un `GainNode` por canal): voz del presentador > clip del invitado > efectos de tótem. Un efecto de tótem solo suena si los canales superiores están en silencio; si no, se muestra solo la animación.
 
+### 3.4 Comportamiento (17/12/2026)
+
+El cuerpo lo decide un motor aparte del dibujo (`src/lib/actuacion.ts`): el componente solo pinta la postura que recibe, así el aspecto se puede rehacer sin tocar el comportamiento. Capas, de abajo arriba:
+
+1. **Reposo**: respiración, cambio de peso y balanceo con ruido suave (sin repeticiones visibles), mirada que salta a cámara, a la fila o a la bola, parpadeo cada 2–6 s (a veces doble) y, cada 6–13 s sin nada que hacer, un tic (pajarita, golpecito al micro, mirar el reloj, guiño, balanceo). Es el enfoque de las capas procedurales de reposo de los juegos y de los comportamientos de Adobe Character Animator (respiración, peso, mirada) ([Adobe](https://helpx.adobe.com/adobe-character-animator/using/behaviors/body--auto-animating-.html)).
+2. **Desplazamiento**: anda a saltitos (un saltito cada 300 ms, alternando pies) por el escenario; sin ciclo de andar, como la animación de recortables, que mueve piezas entre poses ([Cutout animation](https://en.wikipedia.org/wiki/Cutout_animation)).
+3. **Habla**: micrófono a la boca y gestos sincronizados con las palabras según reglas de BEAT ([Cassell et al., SIGGRAPH 2001](https://www.media.mit.edu/gnl/publications/siggraph2001.pdf)): señala la bola al decir el número y a la persona al decir su nombre; «beats» (golpes de mano, que son la mitad de los gestos espontáneos) en las palabras con énfasis, más frecuentes con más energía; palmas arriba al final de una pregunta; cejas y cabeceo con cada golpe. Cada gesto tiene preparación, golpe, mantenimiento y retirada, y el mantenimiento sostiene el gesto mientras dura la palabra (fases de Kendon/McNeill y pausas de Kita: [revisión](https://arxiv.org/pdf/1312.4640)).
+4. **Acciones de partida**: entrada saludando; en la cuenta atrás mira el bombo y se frota las manos; al cantar alguien, salto de sorpresa, mira a esa persona y se acerca; línea con puño; bingo con saltos, brazos arriba y vuelta; falsa alarma negando con la cabeza y el dedo; «a una», nervioso; sequía, encogiéndose de hombros; revelado, presentando con la palma; durante vídeos y audios, a un lado y agachado mirando la pantalla; cuando alguien toca su personaje en el móvil, a veces le echa un vistazo (como mucho cada 4,5 s).
+5. **Energía**: sube con los cantos (bingo al máximo) y vuelve sola a la media en ~1 min; amplía y acelera los gestos.
+
+Reglas de la animación de recortes que se aplican, según un animador de la serie de referencia: parpadear antes de hablar y que la cabeza gire antes que el cuerpo ([Game Informer, 2016](https://gameinformer.com/b/features/archive/2016/10/21/the-secrets-behind-south-park-s-pain-staking-animation)); aquí, además, los ojos se adelantan a la cabeza. Movimiento a 12 fotogramas por segundo.
+
+**Voz que falla.** Si el navegador no puede hablar (en Chrome sin voces la síntesis responde al instante con el error `synthesis-failed`, comprobado), la frase sigue sin sonido con su tiempo calculado: boca, gestos y bocadillo no se cortan. Solo se corta si se interrumpe a propósito (`interrupted`/`canceled`).
+
+**Pendiente (apariencia).** El dibujo actual es provisional: siguiente paso, rehacer el aspecto hacia el estilo de recortables de cabeza grande con vistas de frente y de 3/4 intercambiables, sin copiar personajes existentes.
+
 ## 4. Animaciones de extracción personalizadas
 
 ### 4.1 Opciones
