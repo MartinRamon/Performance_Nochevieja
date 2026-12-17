@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { flip } from 'svelte/animate';
   import { backend } from '../lib/backend';
   import { TOTAL_BALLS, checkCard, generateCards } from '../lib/cards';
   import { fireworks, burst } from '../lib/fx';
@@ -12,8 +11,8 @@
   import Ball from '../components/Ball.svelte';
   import Drum from '../components/Drum.svelte';
   import BingoCard from '../components/BingoCard.svelte';
-  import Totem from '../components/Totem.svelte';
-  import { MOOD_RANK, totemDef, totemStatus } from '../lib/totems';
+  import Personaje, { type Reaccion } from '../components/Personaje.svelte';
+  import { totemDef, totemStatus } from '../lib/totems';
 
   let { slug }: { slug: string } = $props();
 
@@ -42,12 +41,16 @@
   let liveStatus = $state<LiveStatus>('connecting');
   let cantos = $state<{ id: number; text: string }[]>([]);
   let cantoSeq = 0;
-  // Grada: toques recibidos por cartón (cada cambio hace saltar su tótem)
-  let pokes = $state<Record<number, number>>({});
-  let pokeTimes: number[] = [];
+  // Fila de personajes al pie del escenario
+  let reacs = $state<Record<number, Reaccion>>({});
+  let activos = $state<Record<number, boolean>>({});
+  let reacSeq = 0;
+  let reacTimes: number[] = [];
+  let stageW = $state(0);
+  let stageH = $state(0);
   const GRADA_REFRESH_MS = 20_000;
-  const MAX_TOQUES_A_LA_VEZ = 3;
-  const TOQUE_MS = 1200;
+  /** Reacciones por toque que pueden empezar en un mismo segundo (las demás se descartan). */
+  const MAX_REACCIONES_POR_SEGUNDO = 10;
 
   const ALL_BALLS = Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
   const settings = $derived(event!.settings);
@@ -139,7 +142,7 @@
     if (event) backend.listCards(event.id).then((r) => (cardRows = r)).catch(() => {});
   }
   function onSala(e: SalaEvent) {
-    if (e.t === 'toque') { onToque(e.card); return; }
+    if (e.t === 'toque') { onToque(e.card, e.n); return; }
     if (e.t !== 'canto') return;
     let who = cardRows.find((r) => r.number === e.card)?.player_name;
     if (who === undefined) refreshCards();
@@ -147,25 +150,36 @@
     const text = `📣 Cartón nº ${e.card}${who ? ` · ${who}` : ''} canta ${e.kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!'}`;
     cantos = [...cantos.slice(-2), { id, text }];
     setTimeout(() => (cantos = cantos.filter((c) => c.id !== id)), 10_000);
+    reaccionar(e.card, { n: 5, say: e.kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!' });
     // §6.1: con la partida en marcha, pausa y abre la comprobación con ese cartón.
     // Si ya hay una comprobación abierta no se cambia de cartón: queda el aviso.
     if (!verifyOpen && ['countdown', 'extract', 'play', 'reveal'].includes(phase) && e.card >= 1 && e.card <= cards.length) {
       openVerify(e.card);
     }
   }
-  function onToque(n: number) {
-    if (!grada.some((t) => t.number === n)) { refreshCards(); return; }
-    // Como mucho 3 tótems saltando a la vez: el resto se descarta (el móvil ya limita a 1 cada 8 s).
+  function onToque(card: number, n: number) {
+    if (!fila.some((t) => t.number === card)) { refreshCards(); return; }
     const t = Date.now();
-    pokeTimes = pokeTimes.filter((x) => t - x < TOQUE_MS);
-    if (pokeTimes.length >= MAX_TOQUES_A_LA_VEZ) return;
-    pokeTimes.push(t);
-    pokes[n] = (pokes[n] ?? 0) + 1;
+    reacTimes = reacTimes.filter((x) => t - x < 1000);
+    if (reacTimes.length >= MAX_REACCIONES_POR_SEGUNDO) return;
+    reacTimes.push(t);
+    reaccionar(card, { n });
+  }
+  /** Lanza la reacción del personaje de un cartón; mientras dura, se asoma aunque la fila esté agachada. */
+  function reaccionar(card: number, r: Omit<Reaccion, 'seq'>) {
+    reacs[card] = { seq: ++reacSeq, ...r };
+    activos[card] = true;
+    const s = reacSeq;
+    setTimeout(() => { if (reacs[card]?.seq === s) delete activos[card]; }, r.quiet ? 900 : 1700);
+  }
+  /** Al salir una bola, saltan los personajes que la llevan en su cartón. */
+  function saltanCon(ball: number) {
+    for (const t of fila) if (cards[t.number - 1].grid.some((row) => row.includes(ball))) reaccionar(t.number, { n: 1, quiet: true });
   }
 
-  // ---------- grada ----------
-  /** Tótems de los cartones asignados (digitales e impresos), con su estado calculado aquí. */
-  const grada = $derived.by(() => {
+  // ---------- fila de personajes ----------
+  /** Personajes de los cartones asignados (digitales e impresos), en orden fijo de cartón; su estado se calcula aquí. */
+  const fila = $derived.by(() => {
     if (!cards.length) return [];
     const lineW = g?.lineWinners ?? [], bingoW = g?.bingoWinners ?? [];
     return cardRows
@@ -178,17 +192,24 @@
           line: lineW.includes(r.number), bingo: bingoW.includes(r.number),
         }),
       }))
-      .sort((a, b) => MOOD_RANK[a.status.mood] - MOOD_RANK[b.status.mood] || a.number - b.number);
+      .sort((a, b) => a.number - b.number);
   });
   function shortName(name: string | null) {
     const first = name?.trim().split(/\s+/)[0];
     return first ? (first.length > 10 ? `${first.slice(0, 9)}…` : first) : null;
   }
-  // Con muchos jugadores, tótems más pequeños para que la grada quepa en la columna (≈48 px con 40, §5.4).
-  const gradaSize = $derived(grada.length <= 12 ? 52 : grada.length <= 24 ? 44 : 38);
-  // Con la grada llena, menos historial para que todo quepa en la columna.
-  const history = $derived(drawn.slice().reverse().slice(0, grada.length > 24 ? 3 : grada.length > 12 ? 4 : 8));
-  const gradaCerca = $derived(grada.filter((t) => t.status.mood === 'cerca').length);
+  // Disposición: hasta 12 en una fila; con más, dos filas al tresbolillo (la de atrás, más alta y algo menor).
+  // El ancho sale del hueco por personaje y de no ocupar más de ~24 % del alto de la pantalla.
+  const dosFilas = $derived(fila.length > 12);
+  const pjW = $derived.by(() => {
+    if (!fila.length || !stageW) return 0;
+    const slot = stageW / fila.length;
+    const byH = (stageH * 0.24 - 44) / (1.38 * (dosFilas ? 1.45 : 1));
+    return Math.max(40, Math.floor(Math.min(140, dosFilas ? slot * 1.8 : slot * 0.85, byH)));
+  });
+  const filaH = $derived(fila.length ? Math.round(44 + pjW * 1.38 * (dosFilas ? 1.45 : 1)) : 0);
+  const history = $derived(drawn.slice().reverse().slice(0, 3));
+  const aUna = $derived(fila.filter((t) => t.status.mood === 'cerca').length);
 
   // ---------- flujo de la partida ----------
   // cuenta atrás → extracción (se canta el número: es cuando se marca) →
@@ -214,6 +235,7 @@
   function extract() {
     g!.index++;
     persist();
+    saltanCon(g!.order[g!.index - 1]);
     phase = 'extract';
     burst(0.3);
     startTimer(current ? 2600 : 1800, afterExtract);
@@ -348,21 +370,22 @@
     hideControlsTimer = setTimeout(() => (showControls = false), 3500);
   }
 
-  // Nuevos jugadores y tótems cambiados aparecen en la grada sin recargar.
-  const gradaTimer = setInterval(() => { if (phase !== 'loading' && phase !== 'error') refreshCards(); }, GRADA_REFRESH_MS);
+  // Nuevos jugadores y tótems cambiados aparecen en la fila sin recargar.
+  const filaTimer = setInterval(() => { if (phase !== 'loading' && phase !== 'error') refreshCards(); }, GRADA_REFRESH_MS);
 
   onMount(() => { init(); poke(); });
-  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(gradaTimer); live?.close(); });
+  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); live?.close(); });
 </script>
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
 
 <div class="bombo" class:paused>
-  <section class="stage">
+  <section class="stage" bind:clientWidth={stageW} bind:clientHeight={stageH} style="--fila-h:{filaH}px">
     {#if g && phase !== 'loading' && phase !== 'ready' && phase !== 'error'}
       <div class="topbar">
         <span class="playing">Jugamos a <strong>{playingFor}</strong></span>
         {#if g.lineWinners.length}<span class="chip">Línea: {g.lineWinners.join(', ')}</span>{/if}
+        {#if aUna}<span class="auna">A una: {aUna}</span>{/if}
         <span class="grow"></span>
         <span class="live" class:on={liveStatus === 'online'} title={liveStatus === 'online' ? 'Los móviles reciben las bolas en directo' : 'Sin conexión en directo: la partida sigue igual'}>📡</span>
         <span class="counter">Bola {g.index} / {g.order.length}</span>
@@ -466,8 +489,24 @@
       <div class="cantos" aria-live="polite">{#each cantos as c (c.id)}<div class="canto">{c.text}</div>{/each}</div>
     {/if}
 
+    {#if fila.length && pjW}
+      <div class="fila" class:agachados={phase === 'play'} class:dos={dosFilas} style="--pw:{pjW}px">
+        {#each fila as t, i (t.number)}
+          {@const atras = dosFilas && i % 2 === 1}
+          <div class="sitio m-{t.status.mood}" class:atras class:activo={activos[t.number]} data-card={t.number}
+            style="left:calc(var(--pw) * .7 + (100% - var(--pw) * 1.4) * {(i + 0.5) / fila.length})">
+            {#if t.status.mood === 'cerca'}<span class="foco" aria-hidden="true"></span>{/if}
+            <Personaje id={t.totem} mood={t.status.mood} crown={t.status.crown} size={atras ? Math.round(pjW * 0.86) : pjW}
+              react={reacs[t.number] ?? null} title={`${t.name}, cartón nº ${t.number}`} />
+            <span class="nombre">{t.name}</span>
+          </div>
+        {/each}
+        <div class="mostrador" aria-hidden="true"></div>
+      </div>
+    {/if}
+
     {#if ['countdown', 'extract', 'play', 'reveal'].includes(phase)}
-      <div class="controls" class:visible={showControls || paused}>
+      <div class="controls" class:visible={showControls || paused} class:abajo={phase === 'play'}>
         <button class="secondary small" onclick={togglePause} title="Espacio">{paused ? '▶ Continuar' : '⏸ Pausa'}</button>
         <button class="secondary small" onclick={skip} title="→">⏭ Siguiente</button>
         <button class="secondary small" onclick={replay} title="R" disabled={!current}>🔁 Repetir</button>
@@ -484,18 +523,6 @@
         <div class="cell" class:on={drawnSet.has(n)} class:just={n === currentBall && phase !== 'finished'}>{n}</div>
       {/each}
     </div>
-    {#if grada.length}
-      <h3>Grada {#if gradaCerca}<span class="chip cerca">{gradaCerca} a una</span>{/if}</h3>
-      <ul class="grada" style="--gs:{gradaSize}px">
-        {#each grada as t (t.number)}
-          <li animate:flip={{ duration: 600 }} class="m-{t.status.mood}">
-            <Totem id={t.totem} mood={t.status.mood} crown={t.status.crown} size={gradaSize} poke={pokes[t.number] ?? 0}
-              title={`${t.name}, cartón nº ${t.number}`} />
-            <span>{t.name}</span>
-          </li>
-        {/each}
-      </ul>
-    {/if}
     {#if history.length}
       <h3>Últimas bolas</h3>
       <div class="history">
@@ -503,7 +530,7 @@
           {@const li = byBall.get(n)}
           {@const hide = i === 0 && hidingCurrent}
           <div class="hist">
-            <Ball number={n} thumbUrl={hide ? null : (li?.thumbUrl ?? null)} size={54} />
+            <Ball number={n} thumbUrl={hide ? null : (li?.thumbUrl ?? null)} size={i === 0 ? 64 : 48} />
             <span>{hide ? (li ? '…' : '') : (li?.item.title ?? '')}</span>
           </div>
         {/each}
@@ -544,9 +571,9 @@
 {/if}
 
 <style>
-  .bombo { display: grid; grid-template-columns: 1fr minmax(280px, 24vw); height: 100vh; overflow: hidden; }
+  .bombo { display: grid; grid-template-columns: 1fr clamp(200px, 15vw, 290px); height: 100vh; overflow: hidden; }
   .stage { position: relative; display: grid; place-items: center; overflow: hidden; }
-  .center { display: grid; justify-items: center; gap: 1rem; text-align: center; padding: 2rem; }
+  .center { display: grid; justify-items: center; gap: 1rem; text-align: center; padding: 2rem 2rem calc(var(--fila-h) + 1rem); }
   .big { font-size: clamp(2.5rem, 6vw, 5rem); margin: 0; }
   .start { font-size: 1.8rem; padding: .6em 1.6em; animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { transform: scale(1.06); box-shadow: 0 4px 0 var(--gold-3), 0 0 40px rgba(247,201,72,.7); } }
@@ -608,10 +635,11 @@
     text-shadow: 0 0 40px rgba(247,201,72,.9), 0 6px 0 var(--gold-3); animation: countpop 4s ease-out both; width: 90%; line-height: 1.15;
   }
   .controls {
-    position: absolute; bottom: 1.2rem; left: 50%; transform: translateX(-50%); display: flex; gap: .5rem; z-index: 7;
+    position: absolute; bottom: calc(var(--fila-h) + .6rem); left: 50%; transform: translateX(-50%); display: flex; gap: .5rem; z-index: 7;
     background: rgba(0,0,0,.5); padding: .5rem; border-radius: 999px; opacity: 0; transition: opacity .3s;
   }
   .controls.visible { opacity: 1; }
+  .controls.abajo { bottom: 1.2rem; }
 
   .live { font-size: 1.1rem; filter: grayscale(1); opacity: .45; }
   .live.on { filter: none; opacity: 1; }
@@ -625,21 +653,62 @@
 
   .side { background: rgba(0,0,0,.35); border-left: 1px solid var(--border); padding: 1rem; overflow: auto; }
   .side h3 { font-size: 1rem; display: flex; gap: .5rem; align-items: center; }
-  .board { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-bottom: 1.2rem; }
+  .board { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; margin-bottom: 1.2rem; }
   .board .cell {
     aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: var(--surface);
-    font-family: var(--font-display); font-size: clamp(.7rem, 1vw, 1rem); color: var(--text-dim); border: 1px solid transparent;
+    font-family: var(--font-display); font-size: clamp(.62rem, .8vw, .95rem); color: var(--text-dim); border: 1px solid transparent; min-width: 0;
   }
   .board .cell.on { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #2a1600; }
   .board .cell.just { animation: just 1s ease-in-out 3; border-color: var(--pink); }
   @keyframes just { 50% { transform: scale(1.08); box-shadow: 0 0 24px var(--pink); } }
-  .history { display: grid; gap: .5rem; }
-  .grada { list-style: none; margin: 0 0 1.2rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--gs) + 8px), 1fr)); gap: .4rem .2rem; }
-  .grada li { display: grid; justify-items: center; gap: .1rem; font-size: clamp(.68rem, calc(var(--gs) / 70 * 1rem), .78rem); line-height: 1.1; color: var(--text-dim); text-align: center; min-width: 0; }
-  .grada li span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .grada li.m-cerca span { color: var(--gold-2); font-weight: 700; }
-  .chip.cerca { background: var(--gold); color: #2a1600; }
-  .hist { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
+  .history { display: grid; gap: .45rem; }
+  .hist { display: flex; align-items: center; gap: .6rem; font-size: .85rem; line-height: 1.2; }
+  .hist:not(:first-child) { opacity: .7; }
+
+  /* ---- fila de personajes: teatrillo de feria al pie del escenario ---- */
+  .fila {
+    position: absolute; left: 0; right: 0; bottom: 0; height: var(--fila-h); z-index: 4; pointer-events: none;
+    transition: transform .6s cubic-bezier(.3, 1.2, .4, 1);
+  }
+  /* Agachados: asoman hasta los ojos (≈ 0,8 × ancho) para tapar lo mínimo del contenido */
+  .fila.agachados { transform: translateY(calc(var(--fila-h) - 14px - var(--pw) * .82)); }
+  .sitio {
+    position: absolute; bottom: 30px; transform: translateX(-50%); display: grid; justify-items: center; z-index: 3;
+    transition: transform .4s cubic-bezier(.3, 1.4, .4, 1);
+  }
+  .sitio.atras { bottom: calc(30px + var(--pw) * 1.38 * .45); z-index: 2; }
+  .sitio.activo { z-index: 4; }
+  .fila.agachados .sitio.activo { transform: translate(-50%, calc(var(--pw) * -.7)); }
+  .nombre {
+    position: absolute; top: 100%; margin-top: 7px; max-width: calc(var(--pw) * 1.5); overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; font-weight: 700; font-size: clamp(11px, calc(var(--pw) * .16), 16px); color: #ffe9b0; line-height: 1;
+    text-shadow: 0 1px 0 #5a0d2c;
+  }
+  .sitio.atras .nombre {
+    top: auto; bottom: calc(100% - var(--pw) * .2); margin: 0; color: var(--text-dim); font-weight: 600;
+    font-size: clamp(10px, calc(var(--pw) * .14), 14px); text-shadow: 0 1px 3px #000;
+  }
+  .sitio.m-cerca .nombre { color: #fff6b0; }
+  .fila.dos .nombre { max-width: calc(var(--pw) * 1.08); }
+  .foco {
+    position: absolute; left: 50%; bottom: -6px; width: calc(var(--pw) * 1.5); height: calc(var(--pw) * 3.2); transform: translateX(-50%);
+    background: linear-gradient(to top, rgba(255, 230, 102, .45), rgba(255, 230, 102, 0));
+    clip-path: polygon(0 100%, 100% 100%, 72% 0, 28% 0); z-index: -1; animation: foco 1.2s ease-in-out infinite alternate;
+  }
+  .mostrador {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 30px; z-index: 1;
+    background:
+      radial-gradient(circle at 50% 4px, #fff6b0 0 2.5px, rgba(255, 214, 90, .5) 3.5px, transparent 7px) 0 0 / 26px 30px repeat-x,
+      linear-gradient(#9c1546, #5a0d2c);
+    border-top: 2px solid #f7c948; box-shadow: 0 -6px 24px rgba(0, 0, 0, .45);
+  }
+  .auna {
+    font-family: var(--font-display); font-size: 1.1rem; color: #2a1600; background: var(--gold); padding: .2em .7em; border-radius: 999px;
+    animation: latido 1s ease-in-out infinite;
+  }
+  @keyframes foco { from { opacity: .55; } to { opacity: 1; } }
+  @keyframes latido { 50% { transform: scale(1.07); } }
+  @media (prefers-reduced-motion: reduce) { .foco, .auna { animation: none; } .fila, .sitio { transition: none; } }
 
   .modal { position: fixed; inset: 0; z-index: 20; background: rgba(5,2,18,.75); display: grid; place-items: center; padding: 1rem; }
   .box { width: min(760px, 96vw); max-height: 94vh; overflow: auto; background: #1b0b33; }

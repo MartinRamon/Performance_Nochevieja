@@ -16,8 +16,21 @@ import { TOTAL_BALLS } from './cards';
 export const HEARTBEAT_MS = 15_000;
 /** Mínimo entre dos reenvíos provocados por saludos de móviles. */
 export const HOLA_REPLY_MIN_MS = 2_000;
-/** Enfriamiento por cartón de los toques de tótem (límite de mensajes, ver docs/IDEAS_FRONTEND.md §2.3). */
-export const TOQUE_COOLDOWN_MS = 8_000;
+// Toques de tótem. El jugador puede tocar sin límite: el móvil agrupa los toques y envía
+// como mucho un mensaje por intervalo con el número de toques. Supabase (plan gratuito)
+// admite 100 mensajes/s de media en el proyecto, y cada toque cuenta 2 (envío + la TV);
+// si se supera, desconecta. Con 1 s y 40 móviles tocando sin parar serían 80/s, así que
+// la TV alarga el intervalo cuando sube la demanda (campo `tq` del estado).
+/** Intervalo normal entre envíos de toques de un móvil. */
+export const TOQUE_MIN_MS = 1_000;
+/** Intervalo máximo, con mucha demanda. */
+export const TOQUE_MAX_MS = 3_000;
+/** Toques que caben en un envío. */
+export const TOQUE_MAX_N = 20;
+/** Separación mínima que acepta la TV entre dos envíos del mismo cartón (margen para el retardo de red). */
+export const TOQUE_HOST_GAP_MS = 600;
+/** Ventana con la que la TV mide la demanda de toques. */
+export const TOQUE_WINDOW_MS = 10_000;
 /** Enfriamiento por cartón de los cantos (evita repeticiones por toques nerviosos). */
 export const CANTO_COOLDOWN_MS = 3_000;
 const MAX_CARD = 999;
@@ -36,13 +49,14 @@ export interface LiveState {
   bingo: number[]; // cartones con bingo dado por bueno
   phase: LivePhase;
   at: number; // reloj de la TV (ms): ordena los mensajes de una misma partida
+  tq?: number; // intervalo entre envíos de toques que pide la TV (ms)
 }
-export type LiveStateInput = Omit<LiveState, 'v' | 'at'>;
+export type LiveStateInput = Omit<LiveState, 'v' | 'at' | 'tq'>;
 
 export type CantoKind = 'linea' | 'bingo';
 export type SalaEvent =
   | { t: 'hola' }
-  | { t: 'toque'; card: number }
+  | { t: 'toque'; card: number; n: number }
   | { t: 'canto'; card: number; kind: CantoKind };
 
 /** Transporte: lo implementa cada backend. */
@@ -71,13 +85,18 @@ export function parseState(p: unknown): LiveState | null {
   if (!intList(o.line, 1, MAX_CARD, 100) || !intList(o.bingo, 1, MAX_CARD, 100)) return null;
   if (o.phase !== 'ready' && o.phase !== 'playing' && o.phase !== 'finished') return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at)) return null;
-  return { v: 1, seed: o.seed, game: o.game, drawn: o.drawn, line: o.line, bingo: o.bingo, phase: o.phase, at: o.at };
+  const tq = isInt(o.tq, TOQUE_MIN_MS, 10 * TOQUE_MAX_MS) ? o.tq : undefined;
+  return { v: 1, seed: o.seed, game: o.game, drawn: o.drawn, line: o.line, bingo: o.bingo, phase: o.phase, at: o.at, ...(tq ? { tq } : {}) };
 }
 
 export function parseSala(event: string, p: unknown): SalaEvent | null {
   const o = (p && typeof p === 'object' ? p : {}) as Record<string, unknown>;
   if (event === 'hola') return { t: 'hola' };
-  if (event === 'toque' && isInt(o.card, 1, MAX_CARD)) return { t: 'toque', card: o.card };
+  if (event === 'toque' && isInt(o.card, 1, MAX_CARD)) {
+    // Sin `n` (versiones anteriores del móvil) cuenta como un toque; un valor raro se acota.
+    const n = isInt(o.n, 1, 1_000_000) ? Math.min(o.n, TOQUE_MAX_N) : 1;
+    return { t: 'toque', card: o.card, n };
+  }
   if (event === 'canto' && isInt(o.card, 1, MAX_CARD) && (o.kind === 'linea' || o.kind === 'bingo')) {
     return { t: 'canto', card: o.card, kind: o.kind };
   }
@@ -103,6 +122,9 @@ export class LiveHost {
   private pendingReply: ReturnType<typeof setTimeout> | null = null;
   private heartbeat: ReturnType<typeof setInterval>;
   private lastToque = new Map<number, number>();
+  private toqueLog: number[] = [];
+  /** Intervalo de toques que se pide a los móviles. */
+  tq = TOQUE_MIN_MS;
   private lastCanto = new Map<string, number>();
   private eventCbs: ((e: SalaEvent) => void)[] = [];
   private statusCbs: ((s: LiveStatus) => void)[] = [];
@@ -115,7 +137,7 @@ export class LiveHost {
       if (s === 'online' && !wasOnline) this.resend(); // al (re)conectar, poner al día a la sala
     });
     link.onMessage((event, payload) => this.receive(event, payload));
-    this.heartbeat = setInterval(() => this.resend(), HEARTBEAT_MS);
+    this.heartbeat = setInterval(() => { this.adjustToque(); this.resend(); }, HEARTBEAT_MS);
   }
 
   /** Publica el estado si ha cambiado. */
@@ -138,7 +160,7 @@ export class LiveHost {
     if (!this.last) return;
     if (this.pendingReply) { clearTimeout(this.pendingReply); this.pendingReply = null; }
     this.lastSentAt = this.now();
-    const msg: LiveState = { v: 1, ...this.last, at: this.lastSentAt };
+    const msg: LiveState = { v: 1, ...this.last, at: this.lastSentAt, tq: this.tq };
     this.link.send(BOMBO_EVENT, msg).catch(() => {});
   }
 
@@ -154,14 +176,28 @@ export class LiveHost {
       return;
     }
     if (e.t === 'toque') {
-      if (t - (this.lastToque.get(e.card) ?? -Infinity) < TOQUE_COOLDOWN_MS) return;
+      if (t - (this.lastToque.get(e.card) ?? -Infinity) < TOQUE_HOST_GAP_MS) return;
       this.lastToque.set(e.card, t);
+      this.toqueLog.push(t);
+      this.adjustToque();
     } else {
       const k = `${e.card}:${e.kind}`;
       if (t - (this.lastCanto.get(k) ?? -Infinity) < CANTO_COOLDOWN_MS) return;
       this.lastCanto.set(k, t);
     }
     this.eventCbs.forEach((cb) => cb(e));
+  }
+
+  /**
+   * Ajusta el intervalo de toques según la demanda: envíos por segundo que habría con el
+   * intervalo normal (≈ móviles tocando a la vez). Más de 20 → 2 s; más de 30 → 3 s.
+   */
+  private adjustToque() {
+    const t = this.now();
+    this.toqueLog = this.toqueLog.filter((x) => t - x < TOQUE_WINDOW_MS);
+    const demand = (this.toqueLog.length / (TOQUE_WINDOW_MS / 1000)) * (this.tq / TOQUE_MIN_MS);
+    const tq = demand > 30 ? TOQUE_MAX_MS : demand > 20 ? 2_000 : TOQUE_MIN_MS;
+    if (tq !== this.tq) { this.tq = tq; this.resend(); }
   }
 }
 
@@ -170,7 +206,10 @@ export class LiveHost {
 export class LivePlayer {
   status: LiveStatus = 'connecting';
   state: LiveState | null = null;
-  private lastToque = -Infinity;
+  private lastToqueSent = -Infinity;
+  private toquesPending = 0;
+  private toqueCard = 0;
+  private toqueTimer: ReturnType<typeof setTimeout> | null = null;
   private lastCanto = new Map<CantoKind, number>();
   private cbs: (() => void)[] = [];
 
@@ -193,12 +232,28 @@ export class LivePlayer {
 
   onChange(cb: () => void) { this.cbs.push(cb); cb(); }
 
-  /** Toque de tótem. Devuelve false si está en enfriamiento o no se pudo enviar. */
-  async toque(card: number): Promise<boolean> {
-    const t = this.now();
-    if (t - this.lastToque < TOQUE_COOLDOWN_MS) return false;
-    this.lastToque = t;
-    return this.link.send('toque', { card }).catch(() => false);
+  /**
+   * Toque de tótem. Sin límite para el jugador: el primero sale enseguida y los siguientes
+   * se agrupan en un envío por intervalo (el que pida la TV). Devuelve false si no hay conexión.
+   */
+  toque(card: number): boolean {
+    if (this.status !== 'online') return false;
+    this.toqueCard = card;
+    this.toquesPending++;
+    if (!this.toqueTimer) {
+      const wait = Math.max(0, this.lastToqueSent + (this.state?.tq ?? TOQUE_MIN_MS) - this.now());
+      this.toqueTimer = setTimeout(() => this.flushToques(), wait);
+    }
+    return true;
+  }
+
+  private flushToques() {
+    this.toqueTimer = null;
+    if (!this.toquesPending) return;
+    const n = Math.min(this.toquesPending, TOQUE_MAX_N);
+    this.toquesPending = 0;
+    this.lastToqueSent = this.now();
+    this.link.send('toque', { card: this.toqueCard, n }).catch(() => {});
   }
 
   /** Avisa a la TV de que este cartón canta línea o bingo. */
@@ -209,7 +264,10 @@ export class LivePlayer {
     return this.link.send('canto', { card, kind }).catch(() => false);
   }
 
-  close() { this.cbs = []; this.link.close(); }
+  close() {
+    if (this.toqueTimer) clearTimeout(this.toqueTimer);
+    this.cbs = []; this.link.close();
+  }
 
   private emit() { this.cbs.forEach((cb) => cb()); }
 }

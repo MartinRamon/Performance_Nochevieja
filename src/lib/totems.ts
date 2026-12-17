@@ -82,6 +82,3 @@ export function moodText(s: TotemStatus): string {
     default: return s.crown === 'bingo' ? '¡Bingo!' : s.crown === 'linea' ? 'Línea conseguida' : 'Sin novedad';
   }
 }
-
-/** Orden en la grada: primero quien está cerca del premio, luego en racha; el resto por número. */
-export const MOOD_RANK: Record<TotemMood, number> = { cerca: 0, racha: 1, reposo: 2, humo: 3, congelado: 4, telaranas: 5 };
