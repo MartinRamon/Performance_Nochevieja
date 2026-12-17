@@ -34,7 +34,7 @@ Desarrollo local contra Supabase: copiar `.env.example` a `.env.local` y rellena
 | Almacenamiento | 1 GB | ~50–100 vídeos cortos |
 | Transferencia | 5 GB/mes | Los medios solo se descargan en la pantalla del bombo (y quedan en caché); los móviles no descargan medios |
 | Inactividad | El proyecto se pausa tras 1 semana sin uso | Entrar en el panel unos días antes del evento |
-| Inicios de sesión anónimos | 30 por hora y por IP (por defecto) | Cada móvil abre una sesión (se conserva en el navegador). En la fiesta todos los móviles de la wifi comparten IP: **subir el límite en Authentication › Rate Limits** (p. ej. a 100) antes del evento. Si se alcanza, el móvil funciona igual pero sin directo |
+| Inicios de sesión anónimos | 30 por hora y por IP (por defecto) | Cada móvil abre una sesión (se conserva en el navegador). No hace falta estar en la misma red que el bombo, pero los móviles que salen a internet por la misma IP (p. ej. la wifi de la casa) comparten el límite: por precaución, **subirlo en Authentication › Rate Limits** (p. ej. a 100) antes del evento. Si se alcanza, el móvil funciona igual pero sin directo |
 | Tiempo real | 200 conexiones, 100 mensajes/s, 2 M mensajes/mes | Consumo estimado: < 40.000 mensajes por partida de 1 h con 30 jugadores ([cálculo](IDEAS_FRONTEND.md#23-consumo-frente-a-los-límites-del-plan-gratuito)) |
 
 ## 3. Publicación en GitHub Pages
