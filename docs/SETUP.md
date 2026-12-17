@@ -53,13 +53,18 @@ La aplicación usa rutas con `#`, por lo que funciona en `https://<usuario>.gith
 | 2 | Configuración | Compartir el enlace/QR de subida (incluye el código). Ajustar tiempos (incluido el de las bolas sin contenido) |
 | 3 | Invitados | Suben foto/vídeo/audio/texto con un título corto y, si procede, el recorte del clip |
 | 4 | Moderación | **En el equipo que hará de pantalla del bombo**: aprobar, rechazar, corregir el título. Lo marcado «No reproducible aquí» no se verá en la partida. Máximo 90 aprobados (uno por bola) |
-| 5 | Cartones | Generar: crea los cartones y reparte al azar los números 1–90 entre lo aprobado (las bolas restantes se cantan solo con el número). La recogida sigue abierta: lo que se apruebe después recibe un número libre al azar. Reservar e imprimir rangos (6 por hoja; empezar en 1, 7, 13… imprime series completas). Compartir el QR de cartones digitales |
+| 5 | Cartones | Generar: crea los cartones y reparte al azar los números 1–90 entre lo aprobado (las bolas restantes se cantan solo con el número). La recogida sigue abierta: lo que se apruebe después recibe un número libre al azar. Reservar e imprimir rangos (6 por hoja; empezar en 1, 7, 13… imprime series completas). Compartir el QR de cartones digitales. En «Asignaciones», dar un tótem a cada cartón impreso que se reparta (los jugadores con móvil lo eligen al pedir el cartón) |
 | 6 | Moderación (opcional) | Cambiar el número de bola de un elemento: si el número lo tenía otro, se intercambian |
 | 7 | Partida | Abrir la pantalla del bombo en el equipo de la TV |
 
 ### Tiempo real
 
 La pantalla del bombo publica el estado de la partida (bolas extraídas, ganadores) en el canal privado `bombo:<evento>` y los móviles lo reciben; los móviles avisan a la pantalla por `sala:<evento>` (al pulsar «¡LÍNEA!/¡BINGO!» aparece un aviso con el número de cartón y el nombre). Es opcional: si falla, la partida sigue igual y los jugadores marcan a mano. El icono 📡 del bombo y la línea «Conectado al bombo» del móvil indican si está activo.
+
+Con el tiempo real activo:
+
+- **Canto:** con la partida en marcha, el aviso de «¡LÍNEA!/¡BINGO!» pausa el bombo y abre la comprobación con ese cartón. Si ya había una comprobación abierta, no la cambia: solo aparece el aviso. Al cerrarla, la partida se reanuda.
+- **Tótems:** cada jugador digital elige el suyo al pedir el cartón (y puede cambiarlo desde el mismo móvil); los impresos se asignan en *Cartones › Asignaciones*. La columna del bombo muestra la «grada» con el tótem y el nombre de cada cartón asignado; su estado (a una, en racha, sin aciertos) lo calcula la pantalla del bombo con las bolas que han salido, también sin red. Los cartones nuevos aparecen en la grada en unos 20 s. Si el jugador toca su tótem, salta en la grada (como mucho un toque cada 8 s por móvil y 3 a la vez en pantalla). Probado hasta 40 tótems en una pantalla de 1920×1080.
 
 Comprobación contra el proyecto real, tras ejecutar el esquema (URL y clave pública de *Project Settings › API*):
 
@@ -95,3 +100,5 @@ Atajos en el bombo: `Espacio` pausa · `→` siguiente · `R` repetir · `V` com
 - El estado de la partida vive en el navegador del bombo: no cambiar de equipo a mitad de partida.
 - No hay transcodificación de vídeo: un vídeo que el equipo del bombo no pueda reproducir se muestra con su miniatura y título.
 - Un jugador puede abrir otro número de cartón cambiando la URL; la comprobación muestra a quién se asignó cada cartón digital.
+- Los cartones impresos aparecen en la grada como «nº N»: el panel aún no permite poner nombre a un cartón impreso. El tótem de un cartón digital solo se puede cambiar desde el móvil que lo pidió (o desde el panel).
+- El toque del tótem es solo visual; el sonido llegará con el diseño de audio del presentador.
