@@ -1,51 +1,141 @@
 <script lang="ts">
-  // Banco de pruebas del presentador: comparar diseños, probar la voz y la boca,
-  // y guardar la configuración que usará el bombo (#/bombo/<evento>?presentador=1).
+  // Banco de pruebas del presentador: un escenario de ensayo (bola y personajes) para ver su
+  // comportamiento en cada momento de la partida, elegir cabeza, traje y voz, y guardar la
+  // configuración que usará el bombo de este navegador.
   import { onDestroy, onMount } from 'svelte';
-  import Presentador, { AJUSTE_FOTO, type Pose } from '../components/Presentador.svelte';
-  import { APODOS, Guion, varsBola, type Disparador, type Vars, type Visema } from '../lib/presentador';
-  import { bocaDeAudio, decir, vocesEs } from '../lib/voz';
+  import Presentador, { AJUSTE_FOTO } from '../components/Presentador.svelte';
+  import Personaje, { type Reaccion } from '../components/Personaje.svelte';
+  import Ball from '../components/Ball.svelte';
+  import { APODOS, varsBola } from '../lib/presentador';
+  import { ACCIONES, Actor, type Accion, type Punto } from '../lib/actuacion';
+  import { Escena } from '../lib/presentadorEscena';
+  import { bocaDeAudio, vocesEs } from '../lib/voz';
   import { cargarConfig, guardarConfig, type ConfigPresentador } from '../lib/presentadorConfig';
 
   let cfg = $state<ConfigPresentador>(cargarConfig());
-  let boca = $state<Visema>('X');
-  let pose = $state<Pose>('reposo');
   let dice = $state<string | null>(null);
   let texto = $state('¡El 15! La niña bonita.');
   let voces = $state<SpeechSynthesisVoice[]>([]);
   let audioUrl = $state<string | null>(null);
   let audioEl = $state<HTMLAudioElement | null>(null);
   let aviso = $state('');
-  let cortar: (() => void) | null = null;
   let pararAudio: (() => void) | null = null;
-  const guion = new Guion();
+
+  const reducido = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const actor = new Actor({ calma: reducido });
+  const escena = new Escena(actor, () => ({ voz: cfg.voz, mudo: cfg.mudo }), (t) => (dice = t));
+
+  // ---- escenario de ensayo ----
+  const AMIGOS = [
+    { id: 'gato', nombre: 'Marta' }, { id: 'cava', nombre: 'Luis' }, { id: 'uva', nombre: 'Ana' }, { id: 'campana', nombre: 'Pepe' },
+  ];
+  let bola = $state(15);
+  let escenarioEl = $state<HTMLElement | null>(null);
+  let presEl = $state<HTMLElement | null>(null);
+  let bolaEl = $state<HTMLElement | null>(null);
+  let filaEl = $state<HTMLElement | null>(null);
+  const amigoEls: HTMLElement[] = $state([]);
+  let reacs = $state<Record<number, Reaccion>>({});
+  let reacSeq = 0;
+  let presW = $state(220);
+  let timers: ReturnType<typeof setTimeout>[] = [];
+  let simulando = $state(false);
+
+  /** Punto de un elemento respecto al sitio del presentador (centro, a la altura de los hombros), en anchos. */
+  function punto(el: HTMLElement | null | undefined): Punto | undefined {
+    if (!el || !presEl) return undefined;
+    const a = presEl.getBoundingClientRect(), b = el.getBoundingClientRect();
+    return { dx: (b.left + b.width / 2 - (a.left + a.width / 2)) / a.width, dy: (b.top + b.height / 2 - (a.top + a.height * 0.618)) / a.width };
+  }
+  function ubicar() {
+    if (!escenarioEl || !presEl) return;
+    const e = escenarioEl.getBoundingClientRect(), a = presEl.getBoundingClientRect();
+    presW = Math.round(Math.max(150, Math.min(240, e.width * 0.26)));
+    actor.limites.max = Math.max(0, (e.right - a.left - a.width * 1.3) / a.width);
+    actor.puntos = { bola: punto(bolaEl), fila: punto(filaEl), pantalla: punto(bolaEl) };
+  }
+  const luego = (ms: number, f: () => void) => { timers.push(setTimeout(f, ms)); };
+  const amigo = () => Math.floor(Math.random() * AMIGOS.length);
+  function reaccion(i: number, r: Omit<Reaccion, 'seq'>) { reacs[i] = { seq: ++reacSeq, ...r }; }
+
+  function cantarBola() {
+    ubicar();
+    actor.cuentaAtras();
+    luego(1600, () => {
+      const conApodo = Object.keys(APODOS).map(Number);
+      bola = Math.random() < 0.6 ? conApodo[Math.floor(Math.random() * conApodo.length)] : 1 + Math.floor(Math.random() * 90);
+      actor.bola();
+      escena.frase('bola', varsBola(bola), { numero: actor.puntos.bola });
+    });
+  }
+  function video() {
+    ubicar();
+    escena.frase('antesClip');
+    luego(2200, () => { escena.callar(); actor.apartarse(); });
+    luego(7000, () => { actor.volver(); actor.revelado(); escena.frase('revelado', { quien: 'la tía Carmen' }); });
+  }
+  function canta(tipo: 'canto' | 'linea' | 'bingo') {
+    ubicar();
+    const i = amigo();
+    const p = punto(amigoEls[i]);
+    if (tipo === 'canto') actor.canto(p); else if (tipo === 'linea') actor.linea(p); else actor.bingo(p);
+    reaccion(i, { n: 5, say: tipo === 'canto' ? '¡LÍNEA!' : tipo === 'linea' ? '¡Olé!' : '¡BINGO!' });
+    escena.frase(tipo, { nombre: AMIGOS[i].nombre }, { prioridad: tipo === 'canto' ? 2 : 3, nombre: p });
+    if (tipo !== 'canto') luego(4500, () => actor.irA(0));
+  }
+  function falsa() { actor.falsa(); escena.frase('falsa', {}, { prioridad: 2 }); }
+  function aUna() { ubicar(); actor.aUna(); escena.frase('aUna', { k: 3 }); }
+  function sequia() { actor.sequia(); escena.frase('sequia'); }
+  function toque() {
+    ubicar();
+    const i = amigo();
+    reaccion(i, { n: 1 + Math.floor(Math.random() * 4) });
+    const p = punto(amigoEls[i]);
+    if (p) actor.notarToque(p);
+  }
+  function entrar() { ubicar(); escena.callar(); actor.entrar(); luego(900, () => escena.frase('inicio')); }
+  function hacer(a: Accion) {
+    if (!Number.isFinite(ACCIONES[a].dur) && actor.haciendo(a)) actor.parar(a);
+    else actor.hacer(a);
+  }
+  function decirTexto() {
+    ubicar();
+    escena.decir(texto, 'habla', { numero: /\d/.test(texto) ? actor.puntos.bola : undefined });
+  }
+
+  /** Partida simulada: una bola cada pocos segundos y, de vez en cuando, algo que pasa. */
+  function simular() {
+    simulando = !simulando;
+    if (!simulando) { timers.forEach(clearTimeout); timers = []; return; }
+    const ronda = () => {
+      if (!simulando) return;
+      const r = Math.random();
+      cantarBola();
+      if (r < 0.15) luego(4200, video);
+      else if (r < 0.25) luego(4200, () => canta('canto'));
+      else if (r < 0.32) luego(4200, () => canta('linea'));
+      else if (r < 0.38) luego(4200, aUna);
+      else if (r < 0.44) luego(4200, falsa);
+      for (let k = 0; k < 3; k++) luego(1500 + Math.random() * 6000, toque);
+      luego(r < 0.15 ? 13000 : 8000, ronda);
+    };
+    entrar();
+    luego(3500, ronda);
+  }
 
   onMount(() => {
     const load = () => (voces = vocesEs());
     load();
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = load;
+    ubicar();
+    const ro = new ResizeObserver(ubicar);
+    if (escenarioEl) ro.observe(escenarioEl);
+    actor.entrar();
+    return () => ro.disconnect();
   });
-  onDestroy(() => { cortar?.(); pararAudio?.(); });
+  onDestroy(() => { escena.destruir(); pararAudio?.(); timers.forEach(clearTimeout); });
 
   $effect(() => { guardarConfig($state.snapshot(cfg) as ConfigPresentador); });
-
-  function hablar(t: string, gesto: Pose = 'habla') {
-    cortar?.();
-    dice = t; pose = gesto;
-    cortar = decir(t, {
-      voz: cfg.voz, mudo: cfg.mudo, onVisema: (v) => (boca = v),
-      onFin: () => { pose = 'reposo'; setTimeout(() => { if (!cortar) dice = null; }, 1800); cortar = null; },
-    });
-  }
-  function frase(on: Disparador, v: Vars = {}) {
-    const r = guion.elegir(on, v);
-    if (r) hablar(r.texto, r.gesto);
-  }
-  const bolaAlAzar = () => {
-    const conApodo = Object.keys(APODOS).map(Number);
-    const n = Math.random() < 0.6 ? conApodo[Math.floor(Math.random() * conApodo.length)] : 1 + Math.floor(Math.random() * 90);
-    frase('bola', varsBola(n));
-  };
 
   async function subirFoto(e: Event) {
     const file = (e.currentTarget as HTMLInputElement).files?.[0];
@@ -68,25 +158,59 @@
   }
   function tocarAudio() {
     if (!audioEl) return;
-    cortar?.();
+    escena.callar();
     pararAudio?.();
-    dice = null; pose = 'habla';
-    pararAudio = bocaDeAudio(audioEl, (v) => (boca = v));
+    actor.hablar('');
+    pararAudio = bocaDeAudio(audioEl, (v) => (actor.boca = v));
     audioEl.currentTime = 0;
     audioEl.play().catch((err) => (aviso = String(err)));
-    audioEl.onended = () => { pararAudio?.(); pararAudio = null; pose = 'reposo'; };
+    audioEl.onended = () => { pararAudio?.(); pararAudio = null; actor.finHabla(); };
   }
 </script>
 
 <div class="lab">
-  <section class="escenario">
+  <section class="escenario" bind:this={escenarioEl}>
     <div class="tablas"></div>
-    <div class="pj"><Presentador variante={cfg.variante} traje={cfg.traje} foto={cfg.foto} ajuste={cfg.ajuste} {boca} {pose} {dice} size={300} /></div>
+    <div class="bola" bind:this={bolaEl}>{#key bola}<Ball number={bola} size={96} />{/key}</div>
+    <div class="fila" bind:this={filaEl}>
+      {#each AMIGOS as a, i (a.id)}
+        <div class="amigo" bind:this={amigoEls[i]}><Personaje id={a.id} size={64} react={reacs[i] ?? null} /><span>{a.nombre}</span></div>
+      {/each}
+    </div>
+    <div class="pj" bind:this={presEl}>
+      <Presentador {actor} variante={cfg.variante} traje={cfg.traje} foto={cfg.foto} ajuste={cfg.ajuste} {dice} size={presW} />
+    </div>
   </section>
 
   <section class="card-panel mandos">
-    <h2>Presentador · pruebas de diseño</h2>
-    <p class="hint">Lo que elijas aquí se guarda en este navegador y lo usa el bombo al abrirlo con <code>?presentador=1</code> al final de la dirección.</p>
+    <h2>Presentador · pruebas</h2>
+    <p class="hint">El escenario de la izquierda es un ensayo: pulsa un momento de la partida y mira cómo actúa. Lo que elijas de cabeza, traje y voz se guarda en este navegador y lo usa el bombo.</p>
+
+    <fieldset>
+      <legend>Momentos de la partida</legend>
+      <div class="row wrap">
+        <button class="small" class:secondary={!simulando} onclick={simular}>{simulando ? '■ Parar partida simulada' : '▶ Partida simulada'}</button>
+      </div>
+      <div class="row wrap">
+        <button class="secondary small" onclick={entrar}>Entrada</button>
+        <button class="secondary small" onclick={cantarBola}>Cuenta atrás y bola</button>
+        <button class="secondary small" onclick={video}>Vídeo (se aparta) y revelado</button>
+        <button class="secondary small" onclick={() => canta('canto')}>Alguien canta</button>
+        <button class="secondary small" onclick={() => canta('linea')}>Línea</button>
+        <button class="secondary small" onclick={() => canta('bingo')}>Bingo</button>
+        <button class="secondary small" onclick={falsa}>Falsa alarma</button>
+        <button class="secondary small" onclick={aUna}>Tres a una</button>
+        <button class="secondary small" onclick={sequia}>Treinta bolas sin línea</button>
+        <button class="secondary small" onclick={toque}>Toque desde un móvil</button>
+      </div>
+      <div class="row"><input bind:value={texto} aria-label="Texto" /><button onclick={decirTexto}>Decir</button></div>
+      <details>
+        <summary>Gestos sueltos</summary>
+        <div class="row wrap">
+          {#each Object.keys(ACCIONES) as a (a)}<button class="secondary small" onclick={() => hacer(a as Accion)}>{a}</button>{/each}
+        </div>
+      </details>
+    </fieldset>
 
     <fieldset>
       <legend>Cabeza</legend>
@@ -121,27 +245,6 @@
       {#if !voces.length}<p class="hint">Este navegador no ofrece voces en español: la boca se moverá sin sonido.</p>{/if}
       <p class="hint">Mejor una voz «local»: las de red de Chrome no avisan de cada palabra y la boca se sincroniza peor.</p>
       <label class="opt"><input type="checkbox" bind:checked={cfg.mudo} /> Sin sonido (solo bocadillo y boca)</label>
-    </fieldset>
-
-    <fieldset>
-      <legend>Probar</legend>
-      <div class="row"><input bind:value={texto} aria-label="Texto" /><button onclick={() => hablar(texto)}>Decir</button></div>
-      <div class="row wrap">
-        <button class="secondary small" onclick={() => frase('inicio')}>Presentación</button>
-        <button class="secondary small" onclick={bolaAlAzar}>Cantar una bola</button>
-        <button class="secondary small" onclick={() => frase('antesClip')}>Antes de un vídeo</button>
-        <button class="secondary small" onclick={() => frase('revelado', { quien: 'la tía Carmen' })}>Revelado</button>
-        <button class="secondary small" onclick={() => frase('canto', { nombre: 'Marta' })}>Alguien canta</button>
-        <button class="secondary small" onclick={() => frase('linea', { nombre: 'Marta' })}>Línea</button>
-        <button class="secondary small" onclick={() => frase('bingo', { nombre: 'Luis' })}>Bingo</button>
-        <button class="secondary small" onclick={() => frase('falsa')}>Falsa alarma</button>
-        <button class="secondary small" onclick={() => frase('aUna', { k: 3 })}>Tres a una</button>
-      </div>
-      <div class="row wrap">
-        {#each ['reposo', 'habla', 'senala', 'celebra', 'sorpresa'] as p (p)}
-          <button class="small" class:secondary={pose !== p} onclick={() => (pose = p as Pose)}>{p}</button>
-        {/each}
-      </div>
       <label for="aud">Voz grabada (prueba de boca por volumen)</label>
       <input id="aud" type="file" accept="audio/*" onchange={subirAudio} />
       {#if audioUrl}
@@ -154,16 +257,19 @@
 </div>
 
 <style>
-  .lab { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(320px, 480px); gap: 1.5rem; align-items: start; padding: 1rem; }
+  .lab { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(320px, 460px); gap: 1.5rem; align-items: start; padding: 1rem; }
   .escenario {
-    position: sticky; top: 1rem; height: min(80vh, 720px); border-radius: 18px; overflow: hidden; display: grid; place-items: end center;
-    background: radial-gradient(ellipse at 50% 30%, #3b1a63, #12062a 70%);
+    position: sticky; top: 1rem; height: min(82vh, 760px); border-radius: 18px; overflow: hidden;
+    background: radial-gradient(ellipse at 60% 30%, #3b1a63, #12062a 70%);
   }
   .tablas {
     position: absolute; left: 0; right: 0; bottom: 0; height: 30px; border-top: 2px solid #f7c948;
     background: radial-gradient(circle at 50% 4px, #fff6b0 0 2.5px, rgba(255, 214, 90, .5) 3.5px, transparent 7px) 0 0 / 26px 30px repeat-x, linear-gradient(#9c1546, #5a0d2c);
   }
-  .pj { position: relative; margin-bottom: 22px; z-index: 1; }
+  .bola { position: absolute; right: 16%; top: 14%; }
+  .fila { position: absolute; right: 14px; bottom: 26px; display: flex; gap: 6px; align-items: flex-end; z-index: 1; }
+  .amigo { display: grid; justify-items: center; font-size: .8rem; font-weight: 700; }
+  .pj { position: absolute; left: 24px; bottom: 26px; z-index: 2; }
   fieldset { border: 1px solid var(--border); border-radius: 12px; margin: 1rem 0 0; padding: .6rem .9rem .9rem; display: grid; gap: .45rem; }
   legend { font-weight: 700; padding: 0 .3rem; }
   .opt { display: flex; gap: .5rem; align-items: center; margin: 0; font-weight: 500; }
@@ -171,6 +277,6 @@
   .sliders { display: grid; gap: .3rem; }
   .sliders label { display: grid; grid-template-columns: 9.5rem 1fr; align-items: center; margin: 0; font-size: .9rem; }
   .wrap { flex-wrap: wrap; gap: .4rem; }
-  code { background: var(--surface); padding: 0 .3em; border-radius: 4px; }
+  summary { cursor: pointer; font-weight: 600; margin: .3rem 0; }
   @media (max-width: 800px) { .lab { grid-template-columns: 1fr; } .escenario { position: relative; height: 70vh; } }
 </style>

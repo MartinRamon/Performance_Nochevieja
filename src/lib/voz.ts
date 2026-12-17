@@ -37,6 +37,7 @@ export function decir(texto: string, o: OpcionesVoz): () => void {
   let k = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let done = false;
+  let sinVoz = false;
   const total = duracion(pasos) / rate;
 
   const fin = () => {
@@ -51,7 +52,7 @@ export function decir(texto: string, o: OpcionesVoz): () => void {
     if (done) return;
     if (k >= pasos.length) {
       // La voz va más lenta que lo calculado: la boca sigue hablando hasta que calle.
-      if (o.mudo || !speaking()) fin();
+      if (o.mudo || sinVoz || !speaking()) fin();
       else { o.onVisema(RELLENO[k++ % RELLENO.length]); timer = setTimeout(step, 120); }
       return;
     }
@@ -80,7 +81,13 @@ export function decir(texto: string, o: OpcionesVoz): () => void {
       if (j >= 0 && Math.abs(j - k) > 1) k = j;
     };
     u.onend = fin;
-    u.onerror = fin;
+    // Si la voz falla (p. ej., el equipo no tiene voz en español: Chrome responde «synthesis-failed»
+    // al instante), la frase sigue sin sonido: boca, gestos y bocadillo con el tiempo calculado.
+    // Solo se corta si la interrumpimos nosotros (otra frase o callar).
+    u.onerror = (e) => {
+      if (e.error === 'interrupted' || e.error === 'canceled') fin();
+      else { sinVoz = true; if (k === 0) step(); }
+    };
     synth.cancel(); // una sola frase a la vez
     synth.speak(u);
     // Si `start` no llega (voz remota lenta), la boca arranca igual.
