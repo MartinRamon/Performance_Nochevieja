@@ -30,6 +30,8 @@ Implicaciones de diseño que se derivan:
 
 ## 2. Pieza habilitadora: tiempo real
 
+> **Estado (17/12/2026): implementado** en `src/lib/live.ts` (protocolo y lógica), `src/lib/backend/*` (Supabase Realtime y `BroadcastChannel` en demo) y `supabase/schema.sql` (políticas de los canales, `cards.totem`, `claim_card` y `set_card_totem`). Diferencias con el diseño: los móviles abren sesión anónima, porque sin sesión supabase-js se identifica con la clave *publishable*, que no es un JWT, y no está documentado que sirva para canales privados; y un móvil que entra saluda a la sala y la TV le reenvía el estado al momento (como mucho un reenvío cada 2 s), además del latido de 15 s.
+
 ### 2.1 Diseño propuesto
 
 - **Canal `bombo:<slug>` (TV → móviles).** En cada extracción la TV envía la **lista completa** de bolas extraídas (≤ 90 números, < 1 KB), no solo la última. Así cada mensaje es idempotente: un móvil que se reconecta o entra tarde queda al día con el siguiente mensaje. Un latido cada 15 s cubre a quien entra entre bolas.

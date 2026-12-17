@@ -14,14 +14,15 @@ Abrir la URL que indica Vite y entrar en «Organizador».
 ## 2. Supabase (backend real)
 
 1. Crear un proyecto gratuito en supabase.com (región UE).
-2. **SQL Editor › New query**: pegar el contenido de [`supabase/schema.sql`](../supabase/schema.sql) y ejecutar. Crea tablas, reglas RLS, funciones y el bucket privado `media` (50 MB por fichero).
-3. **Authentication › Sign In / Providers**: activar **«Allow anonymous sign-ins»**. Los invitados suben contenido con una sesión anónima, sin registrarse.
-4. **Authentication › Users › Add user**: crear el usuario organizador con correo y contraseña (marcar *Auto Confirm User*).
-5. En el SQL Editor, darle permisos de administrador:
+2. **SQL Editor › New query**: pegar el contenido de [`supabase/schema.sql`](../supabase/schema.sql) y ejecutar. Crea tablas, reglas RLS, funciones, el bucket privado `media` (50 MB por fichero) y los permisos de los canales en tiempo real.
+3. **Authentication › Sign In / Providers**: activar **«Allow anonymous sign-ins»**. Los invitados suben contenido y los móviles se conectan al bombo con una sesión anónima, sin registrarse.
+4. **Realtime › Settings**: desactivar **«Allow public access»** (recomendado). La aplicación solo usa canales privados; con la opción desactivada el proyecto no admite canales públicos.
+5. **Authentication › Users › Add user**: crear el usuario organizador con correo y contraseña (marcar *Auto Confirm User*).
+6. En el SQL Editor, darle permisos de administrador:
    ```sql
    insert into public.admins (email) values ('correo-del-organizador@ejemplo.com');
    ```
-6. **Project Settings › API**: copiar la *Project URL* y la clave pública (*anon* / *publishable*). Esta clave es pública por diseño; la seguridad la aplican las reglas RLS del esquema.
+7. **Project Settings › API**: copiar la *Project URL* y la clave pública (*anon* / *publishable*). Esta clave es pública por diseño; la seguridad la aplican las reglas RLS del esquema.
 
 Desarrollo local contra Supabase: copiar `.env.example` a `.env.local` y rellenar los valores.
 
@@ -33,7 +34,8 @@ Desarrollo local contra Supabase: copiar `.env.example` a `.env.local` y rellena
 | Almacenamiento | 1 GB | ~50–100 vídeos cortos |
 | Transferencia | 5 GB/mes | Los medios solo se descargan en la pantalla del bombo (y quedan en caché); los móviles no descargan medios |
 | Inactividad | El proyecto se pausa tras 1 semana sin uso | Entrar en el panel unos días antes del evento |
-| Inicios de sesión anónimos | 30 por hora y por IP (por defecto) | Si muchos invitados suben desde la misma wifi en la misma hora, subir el límite en **Authentication › Rate Limits** |
+| Inicios de sesión anónimos | 30 por hora y por IP (por defecto) | Cada móvil abre una sesión (se conserva en el navegador). En la fiesta todos los móviles de la wifi comparten IP: **subir el límite en Authentication › Rate Limits** (p. ej. a 100) antes del evento. Si se alcanza, el móvil funciona igual pero sin directo |
+| Tiempo real | 200 conexiones, 100 mensajes/s, 2 M mensajes/mes | Consumo estimado: < 40.000 mensajes por partida de 1 h con 30 jugadores ([cálculo](IDEAS_FRONTEND.md#23-consumo-frente-a-los-límites-del-plan-gratuito)) |
 
 ## 3. Publicación en GitHub Pages
 
@@ -55,6 +57,22 @@ La aplicación usa rutas con `#`, por lo que funciona en `https://<usuario>.gith
 | 6 | Moderación (opcional) | Cambiar el número de bola de un elemento: si el número lo tenía otro, se intercambian |
 | 7 | Partida | Abrir la pantalla del bombo en el equipo de la TV |
 
+### Tiempo real
+
+La pantalla del bombo publica el estado de la partida (bolas extraídas, ganadores) en el canal privado `bombo:<evento>` y los móviles lo reciben; los móviles avisan a la pantalla por `sala:<evento>` (al pulsar «¡LÍNEA!/¡BINGO!» aparece un aviso con el número de cartón y el nombre). Es opcional: si falla, la partida sigue igual y los jugadores marcan a mano. El icono 📡 del bombo y la línea «Conectado al bombo» del móvil indican si está activo.
+
+Comprobación contra el proyecto real, tras ejecutar el esquema (URL y clave pública de *Project Settings › API*):
+
+```bash
+SUPABASE_URL=https://xxxx.supabase.co SUPABASE_KEY=clave-publica node e2e/live-realtime.cjs
+```
+
+Añadiendo `ADMIN_EMAIL=... ADMIN_PASSWORD=...` en la misma línea prueba también la entrega entre la pantalla y el móvil.
+
+### Actualizar una base de datos existente
+
+Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor: es re‑ejecutable y conserva eventos, contenido y cartones. La versión con tiempo real añade el tótem y una clave privada a cada cartón y cambia lo que devuelve `claim_card` (número y clave): **ejecutar el esquema y publicar la nueva versión de la web a la vez**, porque la web anterior no entiende la nueva respuesta al pedir cartón.
+
 ### Actualizar una base de datos creada con la versión por categorías
 
 Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor. El script migra la base de datos: **borra la tabla de categorías** y la columna de categoría de cada elemento, añade el número de bola y actualiza las funciones. El contenido subido se conserva. Los cartones generados antes de la migración dejan de ser válidos: en cada evento, «Deshacer cartones» y volver a generarlos.
@@ -72,7 +90,8 @@ Atajos en el bombo: `Espacio` pausa · `→` siguiente · `R` repetir · `V` com
 
 ## 6. Limitaciones conocidas
 
-- Sin tiempo real: los jugadores marcan a mano y cantan en voz alta (botones «¡LÍNEA!/¡BINGO!» muestran su número a pantalla completa); el organizador comprueba el número en el bombo.
+- Los jugadores marcan a mano; el tiempo real no marca por ellos. Al cantar, el móvil muestra su número a pantalla completa y avisa a la pantalla del bombo; el organizador comprueba el cartón en el bombo.
+- Los avisos de los móviles no llevan firma: un jugador malintencionado podría enviar un aviso con otro número de cartón. No afecta a la comprobación, que se hace siempre en el bombo.
 - El estado de la partida vive en el navegador del bombo: no cambiar de equipo a mitad de partida.
 - No hay transcodificación de vídeo: un vídeo que el equipo del bombo no pueda reproducir se muestra con su miniatura y título.
 - Un jugador puede abrir otro número de cartón cambiando la URL; la comprobación muestra a quién se asignó cada cartón digital.

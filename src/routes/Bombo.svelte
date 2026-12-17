@@ -5,6 +5,7 @@
   import { fireworks, burst } from '../lib/fx';
   import { drawnNumbers, loadGame, newGame, saveGame, type GameState } from '../lib/game';
   import { preloadItems, type LoadedItem } from '../lib/preload';
+  import { LiveHost, type LivePhase, type LiveStatus, type SalaEvent } from '../lib/live';
   import { href } from '../lib/router.svelte';
   import type { BingoEvent, CardRow, Item } from '../lib/types';
   import Ball from '../components/Ball.svelte';
@@ -33,6 +34,11 @@
   let celebration = $state<string | null>(null);
   let showControls = $state(true);
   let hideControlsTimer: ReturnType<typeof setTimeout> | undefined;
+  // Tiempo real (opcional: la partida no depende de él)
+  let live = $state.raw<LiveHost | null>(null);
+  let liveStatus = $state<LiveStatus>('connecting');
+  let cantos = $state<{ id: number; text: string }[]>([]);
+  let cantoSeq = 0;
 
   const ALL_BALLS = Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
   const settings = $derived(event!.settings);
@@ -102,6 +108,33 @@
     loaded = await preloadItems(backend, withContent, (done, t) => (progress = { done, total: t }));
     g = loadGame(slug, event!.card_seed!);
     phase = 'ready';
+    startLive();
+  }
+
+  // ---------- tiempo real ----------
+  function startLive() {
+    const h = new LiveHost(backend.openLive(slug, 'host'));
+    h.onStatus((s) => (liveStatus = s));
+    h.onEvent(onSala);
+    live = h;
+  }
+  const livePhase = $derived<LivePhase>(
+    phase === 'finished' ? 'finished' : g && (g.index > 0 || ['countdown', 'extract', 'play', 'reveal'].includes(phase)) ? 'playing' : 'ready');
+  // Estado completo que se publica a los móviles (solo números: el contenido no se desvela).
+  const liveSnapshot = $derived(event?.card_seed ? {
+    seed: event.card_seed, game: g?.startedAt ?? '', drawn: [...drawn],
+    line: g ? [...g.lineWinners] : [], bingo: g ? [...g.bingoWinners] : [], phase: livePhase,
+  } : null);
+  $effect(() => { if (live && liveSnapshot) live.publish(liveSnapshot); });
+
+  function onSala(e: SalaEvent) {
+    if (e.t !== 'canto') return; // los toques de tótem se usarán en la grada
+    let who = cardRows.find((r) => r.number === e.card)?.player_name;
+    if (who === undefined && event) backend.listCards(event.id).then((r) => (cardRows = r)).catch(() => {});
+    const id = ++cantoSeq;
+    const text = `📣 Cartón nº ${e.card}${who ? ` · ${who}` : ''} canta ${e.kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!'}`;
+    cantos = [...cantos.slice(-2), { id, text }];
+    setTimeout(() => (cantos = cantos.filter((c) => c.id !== id)), 10_000);
   }
 
   // ---------- flujo de la partida ----------
@@ -263,7 +296,7 @@
   }
 
   onMount(() => { init(); poke(); });
-  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); });
+  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); live?.close(); });
 </script>
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
@@ -275,6 +308,7 @@
         <span class="playing">Jugamos a <strong>{playingFor}</strong></span>
         {#if g.lineWinners.length}<span class="chip">Línea: {g.lineWinners.join(', ')}</span>{/if}
         <span class="grow"></span>
+        <span class="live" class:on={liveStatus === 'online'} title={liveStatus === 'online' ? 'Los móviles reciben las bolas en directo' : 'Sin conexión en directo: la partida sigue igual'}>📡</span>
         <span class="counter">Bola {g.index} / {g.order.length}</span>
       </div>
     {/if}
@@ -300,6 +334,9 @@
         <Drum size={240} />
         <p>{TOTAL_BALLS} bolas · {byBall.size} con contenido · {event?.num_cards} cartones</p>
         {#if offlineNote}<p class="warn">{offlineNote}</p>{/if}
+        <p class="hint live-ready" class:on={liveStatus === 'online'}>
+          {liveStatus === 'online' ? '📡 En directo: los móviles reciben las bolas' : liveStatus === 'connecting' ? '📡 Conectando el directo…' : '📡 Sin directo: los móviles no reciben las bolas (la partida funciona igual)'}
+        </p>
         {#if unplayable.length}
           <p class="warn">{unplayable.length} elementos no se pueden reproducir en este navegador; se mostrará su miniatura y su título.</p>
         {/if}
@@ -369,6 +406,9 @@
       <button class="pause-overlay" onclick={togglePause}>{needsGesture ? '▶ Pulsa para reproducir' : '⏸ Pausa'}</button>
     {/if}
     {#if celebration}<div class="celebration">{celebration}</div>{/if}
+    {#if cantos.length}
+      <div class="cantos" aria-live="polite">{#each cantos as c (c.id)}<div class="canto">{c.text}</div>{/each}</div>
+    {/if}
 
     {#if ['countdown', 'extract', 'play', 'reveal'].includes(phase)}
       <div class="controls" class:visible={showControls || paused}>
@@ -504,6 +544,16 @@
     background: rgba(0,0,0,.5); padding: .5rem; border-radius: 999px; opacity: 0; transition: opacity .3s;
   }
   .controls.visible { opacity: 1; }
+
+  .live { font-size: 1.1rem; filter: grayscale(1); opacity: .45; }
+  .live.on { filter: none; opacity: 1; }
+  .live-ready { margin: 0; }
+  .live-ready.on { color: var(--green); }
+  .cantos { position: absolute; top: 4.5rem; right: 1.5rem; z-index: 8; display: grid; gap: .5rem; justify-items: end; }
+  .canto {
+    background: var(--pink); color: #fff; font-family: var(--font-display); font-size: 1.4rem; padding: .5em 1em;
+    border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.45); animation: fadeup .4s both;
+  }
 
   .side { background: rgba(0,0,0,.35); border-left: 1px solid var(--border); padding: 1rem; overflow: auto; }
   .side h3 { font-size: 1rem; display: flex; gap: .5rem; align-items: center; }

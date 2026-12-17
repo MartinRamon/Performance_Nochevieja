@@ -1,6 +1,7 @@
 import type {
-  BingoEvent, CardRow, EventPatch, Item, ItemPatch, NewItem, PublicEvent, UploadContext,
+  BingoEvent, CardRow, ClaimedCard, EventPatch, Item, ItemPatch, NewItem, PublicEvent, UploadContext,
 } from '../types';
+import type { LiveLink } from '../live';
 
 /** Límite por fichero del plan gratuito de Supabase (50 MB). */
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -39,7 +40,16 @@ export interface Backend {
   getUploadContext(slug: string, code: string): Promise<UploadContext>;
   uploadMedia(blob: Blob, ext: string, contentType: string): Promise<string>;
   submitItem(slug: string, code: string, item: NewItem): Promise<void>;
-  claimCard(slug: string, playerName: string): Promise<number>;
+  /** Asigna el siguiente cartón digital libre. `totem` es opcional (null: sin tótem). */
+  claimCard(slug: string, playerName: string, totem?: string | null): Promise<ClaimedCard>;
+  /** Cambia el tótem de un cartón: el jugador con su clave o el organizador (token null). */
+  setCardTotem(slug: string, card: number, token: string | null, totem: string | null): Promise<void>;
+
+  // ---- Tiempo real ----
+  /** Canal en tiempo real. TV ('host'): escucha la sala y publica en el bombo.
+   * Móvil ('player'): escucha el bombo y envía a la sala. Nunca lanza: los fallos
+   * se notifican como estado 'offline'. */
+  openLive(slug: string, role: 'host' | 'player'): LiveLink;
 }
 
 export class BackendError extends Error {}

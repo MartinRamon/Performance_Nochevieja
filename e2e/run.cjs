@@ -172,10 +172,44 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     // ---- Bombo ----
     await page.goto(BASE + `#/bombo/${SLUG}`);
     await page.waitForSelector('button.start', { timeout: 30000 });
+    await page.waitForSelector('.live-ready.on', { timeout: 10000 });
+    check(true, 'el bombo abre el canal en directo');
     await shot(page, '09-bombo-listo');
     await page.locator('button.start').click({ force: true });
     await page.waitForSelector('.count'); await shot(page, '10-bombo-cuenta-atras');
     await page.waitForSelector('.ballno'); await sleep(900); await shot(page, '11-bombo-extraccion');
+
+    // ---- Tiempo real (en demo, BroadcastChannel entre pestañas) ----
+    // El bombo sigue avanzando solo: se compara lo que ve el móvil con el contador del bombo hasta que coinciden.
+    const drawnNow = async () => Number((await page.locator('.counter').innerText()).match(/Bola (\d+)/)[1]);
+    const phoneDrawn = async (p) => Number(((await p.locator('.live.on').textContent({ timeout: 200 }).catch(() => '')) || '').match(/han salido (\d+)/)?.[1] ?? -1);
+    async function synced(p) {
+      for (let k = 0; k < 25; k++) { const n = await drawnNow(); if ((await phoneDrawn(p)) === n) return n; await sleep(200); }
+      return null;
+    }
+    let nDrawn = await synced(mobile);
+    check(nDrawn > 0, `el móvil recibe en directo las bolas extraídas (${nDrawn})`);
+    await shot(mobile, '11b-movil-directo');
+    await mobile.click('button:has-text("¡LÍNEA!")');
+    await page.waitForSelector('.canto:has-text("Cartón nº 7 · Luis canta ¡LÍNEA!")', { timeout: 5000 });
+    await mobile.waitForSelector('text=Aviso enviado a la pantalla');
+    check(true, 'el canto del móvil aparece en la pantalla del bombo');
+    await sleep(600); await shot(page, '11c-bombo-canto');
+    await mobile.locator('button.shout').click();
+    // Un móvil que entra a mitad de partida se pone al día sin esperar al latido (saludo → reenvío)
+    // Con el bombo en pausa no hay extracciones: solo el saludo del móvil puede ponerlo al día antes del latido (15 s).
+    for (let k = 0; k < 3; k++) { await page.keyboard.press('ArrowRight'); await sleep(200); }
+    await page.keyboard.press(' ');
+    await page.waitForSelector('.pause-overlay');
+    const late = await ctx.newPage();
+    await late.setViewportSize({ width: 400, height: 860 });
+    const t0 = Date.now();
+    await late.goto(BASE + `#/carton/${SLUG}/3`);
+    nDrawn = await synced(late);
+    check(nDrawn >= 1 && Date.now() - t0 < 6000, `un móvil que entra tarde recibe el estado sin esperar al latido (${nDrawn} bolas, ${Date.now() - t0} ms)`);
+    await late.close();
+    await page.keyboard.press(' ');
+    await page.waitForSelector('.pause-overlay', { state: 'detached' });
     // Avanzar hasta la primera bola sin contenido y la primera con contenido
     let shotEmpty = false, shotMedia = false;
     for (let k = 0; k < 400 && !(shotEmpty && shotMedia); k++) {
