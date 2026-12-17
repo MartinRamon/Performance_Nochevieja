@@ -94,6 +94,8 @@ Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor. El script mig
 
 Presentador: sale por defecto en el bombo, a la izquierda de la fila de personajes; anuncia las bolas señalándolas, comenta cantos, líneas, bingo y falsas alarmas (mirando y acercándose a quien canta), y durante vídeos y audios se aparta agachado y calla. En `#/presentador` hay un escenario de ensayo con una partida simulada para ver todo su comportamiento. Su cabeza (dibujada o foto recortada), traje y voz se configuran en `#/presentador` («Configurar presentador» en Partida) y se guardan **en ese navegador**: hazlo en el equipo de la TV. Para ocultarlo, abre el bombo con `?presentador=0` («Bombo sin presentador»). Con voz del navegador conviene elegir una voz «local» (en Windows, Microsoft Helena o Pablo): las voces «en red» de Chrome no informan de las palabras y la boca va peor sincronizada.
 
+Extracciones: el bombo es una esfera de aire con física; la bola sorteada (ya decidida al empezar la partida) se ilumina, sube por el tubo y llega al centro con un estilo que se alterna. Los números 12, 15, 22, 26, 27, 31, 69 y 90 tienen su propia escena. Para verlas sin jugar, «Ensayar extracciones» en Partida (`#/extracciones`).
+
 Atajos en el bombo: `Espacio` pausa · `→` siguiente · `R` repetir · `V` comprobar cartón · `F` pantalla completa.
 
 ## 6. Limitaciones conocidas

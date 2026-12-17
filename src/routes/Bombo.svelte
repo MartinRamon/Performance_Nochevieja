@@ -8,13 +8,16 @@
   import { LiveHost, type LivePhase, type LiveStatus, type SalaEvent } from '../lib/live';
   import { href, route } from '../lib/router.svelte';
   import Presentador from '../components/Presentador.svelte';
-  import { varsBola, type Disparador, type Vars } from '../lib/presentador';
+  import { APODOS, varsBola, type Disparador, type Vars } from '../lib/presentador';
+  import { ESPECIALES, duracionSalida, siguienteEntrada, type Entrada } from '../lib/extraccion';
   import { Actor, type Punto } from '../lib/actuacion';
   import { Escena } from '../lib/presentadorEscena';
   import { cargarConfig } from '../lib/presentadorConfig';
   import type { BingoEvent, CardRow, Item } from '../lib/types';
   import Ball from '../components/Ball.svelte';
   import Drum from '../components/Drum.svelte';
+  import BomboFisico from '../components/BomboFisico.svelte';
+  import Salida from '../components/Salida.svelte';
   import BingoCard from '../components/BingoCard.svelte';
   import Personaje, { type Reaccion } from '../components/Personaje.svelte';
   import { totemDef, totemStatus } from '../lib/totems';
@@ -62,6 +65,10 @@
   let cantoAbierto: number | null = null;
   let ultimoAUna = -Infinity;
   let sequiaDicha = false;
+  // Bombo físico: mientras la bola sube por el tubo todavía no ha «salido» (ni la TV ni los móviles la muestran).
+  let saliendo = $state(false);
+  let boca = $state({ dx: 0, dy: -200 });
+  let entrada = $state<Entrada>('salto');
   let stageW = $state(0);
   let stageH = $state(0);
   const GRADA_REFRESH_MS = 20_000;
@@ -74,7 +81,9 @@
   const byBall = $derived(new Map([...loaded.values()].filter((l) => l.item.ball_number != null).map((l) => [l.item.ball_number!, l])));
   const currentBall = $derived(g && g.index > 0 ? g.order[g.index - 1] : null);
   const current = $derived(currentBall != null ? (byBall.get(currentBall) ?? null) : null);
-  const drawn = $derived(drawnNumbers(g));
+  const drawn = $derived(saliendo ? drawnNumbers(g).slice(0, -1) : drawnNumbers(g));
+  /** Bolas que siguen en el bombo (incluida la que está subiendo por el tubo). */
+  const enBombo = $derived(g ? g.order.slice(g.index - (saliendo ? 1 : 0)) : ALL_BALLS);
   const drawnSet = $derived(new Set(drawn));
   const cards = $derived(event?.card_seed && event.num_cards ? generateCards(event.num_cards, event.card_seed) : []);
   const playingFor = $derived(g && g.lineWinners.length ? 'BINGO' : 'LÍNEA');
@@ -199,7 +208,7 @@
   function ubicar() {
     if (!conPresentador || !presW) return;
     actor.limites.max = Math.max(0, (stageW * 0.5 - presW) / presW);
-    actor.puntos = { bola: puntoDe(stageEl?.querySelector('.center > *')), fila: puntoDe(stageEl?.querySelector('.fila')) };
+    actor.puntos = { bola: puntoDe(stageEl?.querySelector('.punto-bola .sale') ?? stageEl?.querySelector('.punto-bola')), fila: puntoDe(stageEl?.querySelector('.fila')) };
   }
   function nombreDe(card: number) {
     return cardRows.find((r) => r.number === card)?.player_name?.trim().split(/\s+/)[0] || `el cartón ${card}`;
@@ -265,6 +274,12 @@
     return Math.max(40, Math.floor(Math.min(140, dosFilas ? slot * 1.8 : slot * 0.85, byH)));
   });
   const filaH = $derived(fila.length ? Math.round(44 + pjW * 1.38 * (dosFilas ? 1.45 : 1)) : 0);
+  const drumW = $derived(Math.round(Math.max(220, Math.min(420, ((stageH || 800) - filaH) * 0.4))));
+  /** En la portada, algo menor para que quepan el título y el botón. */
+  const bomboW = $derived(phase === 'ready' ? Math.round(drumW * 0.8) : drumW);
+  /** La bola ya ha salido y está en el centro (extracción y, si no tiene contenido, su revelado). */
+  const fuera = $derived((phase === 'extract' && !saliendo) || (phase === 'reveal' && !current));
+  const ballSize = $derived(Math.round(Math.min(300, drumW * 0.78)));
   const history = $derived(drawn.slice().reverse().slice(0, 3));
   const aUna = $derived(fila.filter((t) => t.status.mood === 'cerca').length);
 
@@ -294,16 +309,27 @@
   function extract() {
     g!.index++;
     persist();
-    saltanCon(g!.order[g!.index - 1]);
     const bola = g!.order[g!.index - 1];
     if (!sequiaDicha && g!.index === 30 && !g!.lineWinners.length) {
       sequiaDicha = true;
-      setTimeout(() => { actor.sequia(); presentar('sequia'); }, 2200);
+      setTimeout(() => { actor.sequia(); presentar('sequia'); }, 3200);
     }
+    entrada = siguienteEntrada(entrada);
+    saliendo = true;
     phase = 'extract';
+    // El bombo avisa cuando la bola llega a la boca del tubo; si no lo hiciera, sale igual.
+    startTimer(1600, () => emerger(bola, null));
+  }
+  /** La bola sale del tubo: se muestra, se canta y cuenta como extraída. */
+  function emerger(bola: number, b: { dx: number; dy: number } | null) {
+    if (!saliendo || phase !== 'extract' || bola !== currentBall) return;
+    clearTimer();
+    if (b) boca = b;
+    saliendo = false;
+    saltanCon(bola);
     if (conPresentador) tick().then(() => { ubicar(); actor.bola(); presentar('bola', varsBola(bola), 1, { numero: actor.puntos.bola }); });
-    burst(0.3);
-    startTimer(current ? 2600 : 1800, afterExtract);
+    if (!ESPECIALES[bola]) burst(0.3);
+    startTimer(duracionSalida(bola, !!current), afterExtract);
   }
   function afterExtract() {
     if (current) play();
@@ -376,7 +402,7 @@
     if (paused) togglePause();
     if (phase === 'ready') begin();
     else if (phase === 'countdown') { clearTimer(); extract(); }
-    else if (phase === 'extract') { clearTimer(); afterExtract(); }
+    else if (phase === 'extract') { if (saliendo) emerger(currentBall!, null); else { clearTimer(); afterExtract(); } }
     else if (phase === 'play') reveal();
     else if (phase === 'reveal') { clearTimer(); nextBall(); }
   }
@@ -471,7 +497,7 @@
         {#if aUna}<span class="auna">A una: {aUna}</span>{/if}
         <span class="grow"></span>
         <span class="live" class:on={liveStatus === 'online'} title={liveStatus === 'online' ? 'Los móviles reciben las bolas en directo' : 'Sin conexión en directo: la partida sigue igual'}>📡</span>
-        <span class="counter">Bola {g.index} / {g.order.length}</span>
+        <span class="counter">Bola {drawn.length} / {g.order.length}</span>
       </div>
     {/if}
 
@@ -490,10 +516,28 @@
         <p class="error">{errorMsg}</p>
         <a class="btn" href={href(['admin', slug, 'partida'])}>Ir al panel</a>
       </div>
-    {:else if phase === 'ready'}
+    {:else if phase === 'ready' || phase === 'countdown' || (phase === 'extract' && currentBall != null) || (phase === 'reveal' && !current && currentBall != null)}
       <div class="center">
-        <h1 class="big">{event?.name}</h1>
-        <Drum size={240} />
+        {#if phase === 'ready'}<h1 class="big">{event?.name}</h1>{/if}
+        <div class="zona-bombo punto-bola" class:atras={fuera} style="width:{bomboW}px; height:{Math.round(bomboW * 590 / 460)}px; --cy:{(315 / 590) * 100}%">
+          <div class="cuerpo-bombo">
+            <BomboFisico numeros={enBombo} modo={phase === 'ready' ? 'reposo' : 'mezcla'} size={bomboW}
+              extraer={phase === 'extract' && saliendo ? currentBall : null} pausado={paused || fuera} onSale={emerger} />
+          </div>
+          {#if phase === 'countdown'}<div class="cuenta" style="font-size:{Math.round(bomboW * 0.55)}px">{#key count}<div class="count">{count}</div>{/key}</div>{/if}
+          {#if fuera && currentBall != null}
+            <div class="sale" style="width:{ballSize}px; height:{ballSize}px">
+              <Salida number={currentBall} {entrada} especial={ESPECIALES[currentBall] ?? null} desde={boca} size={ballSize} />
+            </div>
+            <div class="rotulo" style="top:calc(var(--cy) + {ballSize / 2 + 8}px)">
+              <h2 class="ballno">¡El {currentBall}!</h2>
+              {#if APODOS[currentBall]}<p class="apodo">{APODOS[currentBall]}</p>{/if}
+              <p class="hint big-hint">{current ? 'Marcadlo… y atentos a la pantalla' : '¡A marcar!'}</p>
+              {#if phase === 'reveal' && !settings.autoAdvance}<button onclick={nextBall}>Siguiente bola →</button>{/if}
+            </div>
+          {/if}
+        </div>
+        {#if phase === 'ready'}
         <p>{TOTAL_BALLS} bolas · {byBall.size} con contenido · {event?.num_cards} cartones</p>
         {#if offlineNote}<p class="warn">{offlineNote}</p>{/if}
         <p class="hint live-ready" class:on={liveStatus === 'online'}>
@@ -508,17 +552,7 @@
         {:else}
           <button class="start" onclick={begin}>¡Comenzar!</button>
         {/if}
-      </div>
-    {:else if phase === 'countdown'}
-      <div class="center">
-        <Drum spinning size={260} />
-        {#key count}<div class="count">{count}</div>{/key}
-      </div>
-    {:else if phase === 'extract' && currentBall != null}
-      <div class="center">
-        <div class="pop"><Ball number={currentBall} size={280} /></div>
-        <h2 class="ballno">¡El {currentBall}!</h2>
-        <p class="hint big-hint">{current ? 'Marcadlo… y atentos a la pantalla' : '¡A marcar!'}</p>
+        {/if}
       </div>
     {:else if phase === 'play' && current && currentBall != null}
       <div class="media">
@@ -682,6 +716,15 @@
   @keyframes countpop { from { transform: scale(2.2); opacity: 0; } 40% { transform: scale(1); opacity: 1; } to { transform: scale(.85); opacity: .2; } }
   .pop { animation: pop .9s cubic-bezier(.2, 1.6, .4, 1) both; }
   @keyframes pop { from { transform: translateY(-120px) scale(.2) rotate(-200deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  .zona-bombo { position: relative; flex: none; }
+  .cuerpo-bombo { transition: transform .6s cubic-bezier(.3, .7, .3, 1), opacity .6s; transform-origin: 50% var(--cy); }
+  .atras .cuerpo-bombo { transform: scale(.62); opacity: .3; }
+  .cuenta { position: absolute; left: 0; right: 0; top: calc(var(--cy) - .12em); display: grid; place-items: center; height: 0; z-index: 3; }
+  .cuenta .count { position: static; font-size: 1em; line-height: 1; z-index: 3; }
+  .sale { position: absolute; left: 50%; top: var(--cy); transform: translate(-50%, -50%); z-index: 2; }
+  .rotulo { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; display: grid; justify-items: center; z-index: 2; }
+  .rotulo .big-hint { margin: .2rem 0 0; }
+  .apodo { margin: 0; font-family: var(--font-display); font-size: clamp(1.4rem, 3vw, 2.4rem); color: var(--pink); animation: fadeup .6s .7s both; }
   .ballno { font-size: clamp(2.6rem, 6vw, 5rem); margin: 0; color: var(--gold-2); animation: fadeup .6s .5s both; }
   .big-hint { font-size: 1.4rem; animation: fadeup .6s .8s both; }
   .bignum { font-family: var(--font-display); font-size: clamp(3rem, 8vw, 6rem); line-height: 1; color: var(--gold); text-shadow: 0 0 30px rgba(247,201,72,.6); animation: fadeup .6s .2s both; }
