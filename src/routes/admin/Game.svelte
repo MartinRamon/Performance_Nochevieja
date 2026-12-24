@@ -17,6 +17,7 @@
       : i.clip_start != null && i.clip_end != null ? i.clip_end - i.clip_start : Math.min(i.duration_s ?? s.maxClipSeconds, s.maxClipSeconds);
     return show + s.revealSeconds + s.countdownSeconds + ANIM;
   };
+  const canciones = $derived(balls.filter((i) => i.deezer_id != null).length);
   const numberOnly = $derived(event.settings.countdownSeconds + ANIM + event.settings.numberSeconds);
   const total = $derived(balls.reduce((a, i) => a + perBall(i), 0) + (TOTAL_BALLS - balls.length) * numberOnly);
 
@@ -38,6 +39,7 @@
       <ol class="hint">
         <li>Abre la pantalla en el equipo conectado a la TV, preferiblemente con Chrome o Edge.</li>
         <li>Espera a que termine la precarga (los medios quedan guardados para funcionar sin red).</li>
+        {#if canciones}<li>{canciones === 1 ? 'La canción de Deezer no se puede precargar: necesita' : `Las ${canciones} canciones de Deezer no se pueden precargar: necesitan`} internet durante la partida.</li>{/if}
         <li>Pulsa «Comenzar»: el navegador exige un clic para reproducir con sonido.</li>
       </ol>
       <p class="hint">El presentador sale por defecto. Su cabeza (dibujada o foto), traje y voz se guardan en el navegador: configúralo en el mismo equipo de la TV.</p>

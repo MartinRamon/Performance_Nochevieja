@@ -51,11 +51,22 @@ La aplicación usa rutas con `#`, por lo que funciona en `https://<usuario>.gith
 |---|---|---|
 | 1 | Organizador › Nuevo evento | Nombre e identificador |
 | 2 | Configuración | Compartir el enlace/QR de subida (incluye el código). Ajustar tiempos (incluido el de las bolas sin contenido) |
-| 3 | Invitados | Suben foto/vídeo/audio/texto con un título corto y, si procede, el recorte del clip |
+| 3 | Invitados | Suben foto/vídeo/audio/texto con un título corto y, si procede, el recorte del clip. O buscan una canción en Deezer y eligen los 20 s que sonarán ([detalles](#canciones-de-deezer)) |
 | 4 | Moderación | **En el equipo que hará de pantalla del bombo**: aprobar, rechazar, corregir el título. Lo marcado «No reproducible aquí» no se verá en la partida. Máximo 90 aprobados (uno por bola) |
 | 5 | Cartones | Generar: crea los cartones y reparte al azar los números 1–90 entre lo aprobado (las bolas restantes se cantan solo con el número). La recogida sigue abierta: lo que se apruebe después recibe un número libre al azar. Reservar e imprimir rangos (6 por hoja; empezar en 1, 7, 13… imprime series completas). Compartir el QR de cartones digitales. En «Asignaciones», dar un tótem a cada cartón impreso que se reparta (los jugadores con móvil lo eligen al pedir el cartón) |
 | 6 | Moderación (opcional) | Cambiar el número de bola de un elemento: si el número lo tenía otro, se intercambian |
 | 7 | Partida | Abrir la pantalla del bombo en el equipo de la TV |
+
+### Canciones de Deezer
+
+En la página de subida, «Canción» busca en el catálogo de Deezer, sin cuenta ni clave. El invitado escucha, elige el tramo (deslizador, «Desde el principio» o «Aleatorio») y envía. La pestaña aparece solo cuando la base de datos tiene la versión actual de `supabase/schema.sql`.
+
+- **Fragmento de 30 s:** Deezer ofrece solo ese fragmento de cada canción y lo elige él; «Desde el principio» es el principio del fragmento. Para otro momento de la canción, subir el audio como fichero.
+- **Necesitan internet durante la partida.** Los enlaces caducan a los 15 minutos y no se permite guardar copias, así que el bombo pide uno nuevo en la cuenta atrás de cada bola. Si no hay red o la canción se corta, en unos 6 s pasa al revelado con el número y el título, y la partida sigue.
+- **Sin pistas:** mientras suena no se ven título, artista ni portada. Al revelar salen la portada y el título del invitado; si ese título no dice qué canción es, se añade debajo.
+- **Condiciones de uso** ([términos](https://developers.deezer.com/termsofuse), consultados el 24/12/2026): exigen uso privado y no comercial y mostrar el logotipo (visible en la subida, la moderación y el bombo). También piden aprobar cada aplicación, usar el reproductor de Deezer y no combinar la música con imágenes, y esto **no se cumple estrictamente**. Usarlo solo en una fiesta privada y gratuita; con entradas o en un local público, subir ficheros.
+
+Prueba contra el Deezer real (avisa si su API cambia): `VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && REAL=1 node e2e/canciones.cjs`.
 
 ### Tiempo real
 
@@ -79,6 +90,8 @@ Añadiendo `ADMIN_EMAIL=... ADMIN_PASSWORD=...` en la misma línea prueba tambi�
 
 Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor: es re‑ejecutable y conserva eventos, contenido y cartones. La versión con tiempo real añade el tótem y una clave privada a cada cartón y cambia lo que devuelve `claim_card` (número y clave): **ejecutar el esquema y publicar la nueva versión de la web a la vez**, porque la web anterior no entiende la nueva respuesta al pedir cartón.
 
+La versión con canciones de Deezer añade la columna `deezer_id` a los elementos. Aquí el orden no importa: la web nueva oculta la pestaña «Canción» hasta que se ejecuta el esquema, y la web anterior sigue funcionando con el esquema nuevo.
+
 ### Actualizar una base de datos creada con la versión por categorías
 
 Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor. El script migra la base de datos: **borra la tabla de categorías** y la columna de categoría de cada elemento, añade el número de bola y actualiza las funciones. El contenido subido se conserva. Los cartones generados antes de la migración dejan de ser válidos: en cada evento, «Deshacer cartones» y volver a generarlos.
@@ -87,7 +100,8 @@ Volver a ejecutar `supabase/schema.sql` completo en el SQL Editor. El script mig
 
 - [ ] Equipo de la TV con **Chrome o Edge**, sonido probado, en pantalla completa (tecla `F`).
 - [ ] Moderación revisada en ese mismo equipo (vídeos HEVC de iPhone: solo se reproducen si el equipo tiene decodificador por hardware).
-- [ ] Abrir el bombo con antelación y esperar a que termine la precarga: después la partida funciona aunque falle la red.
+- [ ] Abrir el bombo con antelación y esperar a que termine la precarga: después la partida funciona aunque falle la red (salvo las canciones de Deezer, que saldrían sin sonido).
+- [ ] Con canciones de Deezer: comprobar en el equipo de la TV que suenan (Moderación › ▶) y que la portada del bombo no avisa de «Sin conexión con Deezer».
 - [ ] Cartones impresos (cartones reservados como impresos no se asignan a móviles).
 - [ ] QR de cartones digitales visible para quien juegue con el móvil.
 - [ ] Regla de empates acordada (simulación con 20 jugadores: ~5 % de líneas y ~10 % de bingos con empate; la pantalla de comprobación admite dar por buenos varios cartones).

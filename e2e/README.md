@@ -10,6 +10,16 @@ ffmpeg -y -f lavfi -i "testsrc=duration=5:size=640x360:rate=25" -f lavfi -i "sin
 
 Después, desde la raíz: `npm run build && npm run e2e`. Las capturas y el PDF quedan en `e2e/out/`.
 
+## Canciones de Deezer
+
+`e2e/canciones.cjs` recorre la subida, la moderación y el bombo con canciones. Por defecto simula Deezer y prueba también los fallos (sin red, canción que se corta, enlace caducado); con `REAL=1` usa el servicio real.
+
+```bash
+VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && node e2e/canciones.cjs
+```
+
+Vite solo admite un servidor de vista previa por proyecto: para lanzar varias pruebas a la vez, abrir uno (`npm run preview`) y pasar su dirección en `BASE=http://localhost:4173/`.
+
 ## Vídeos HEVC (H.265)
 
 `e2e/hevc.cjs` comprueba el comportamiento con vídeos HEVC en un navegador que **no** los decodifica (el Chromium sin decodificador por hardware de este entorno): aviso en la subida sin ofrecer recorte, marca «No reproducible aquí» en moderación, exclusión de la aprobación masiva y plan B en el bombo (miniatura/título). Medios adicionales:

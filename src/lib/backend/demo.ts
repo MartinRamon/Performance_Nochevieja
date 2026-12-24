@@ -167,7 +167,7 @@ export function createDemoBackend(): Backend {
       const db = await load();
       const e = eventBySlug(db, slug);
       checkCode(e, code);
-      return { event_name: e.name, uploads_open: e.uploads_open, max_clip_seconds: e.settings.maxClipSeconds ?? 20 };
+      return { event_name: e.name, uploads_open: e.uploads_open, max_clip_seconds: e.settings.maxClipSeconds ?? 20, songs: true };
     },
     async uploadMedia(blob, ext) {
       const path = `demo/${crypto.randomUUID()}.${ext}`;

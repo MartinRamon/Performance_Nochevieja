@@ -4,7 +4,8 @@
   import { TOTAL_BALLS, checkCard, generateCards } from '../lib/cards';
   import { fireworks, burst } from '../lib/fx';
   import { drawnNumbers, loadGame, newGame, saveGame, type GameState } from '../lib/game';
-  import { preloadItems, type LoadedItem } from '../lib/preload';
+  import { ponerCancion, preloadItems, type LoadedItem } from '../lib/preload';
+  import { cancion as pedirCancion, tituloCompleto } from '../lib/deezer';
   import { LiveHost, type LivePhase, type LiveStatus, type SalaEvent } from '../lib/live';
   import { href, route } from '../lib/router.svelte';
   import Presentador from '../components/Presentador.svelte';
@@ -15,6 +16,7 @@
   import { cargarConfig } from '../lib/presentadorConfig';
   import type { BingoEvent, CardRow, Item } from '../lib/types';
   import Ball from '../components/Ball.svelte';
+  import LogoDeezer from '../components/LogoDeezer.svelte';
   import Drum from '../components/Drum.svelte';
   import BomboFisico from '../components/BomboFisico.svelte';
   import Salida from '../components/Salida.svelte';
@@ -71,6 +73,14 @@
   let entrada = $state<Entrada>('salto');
   let stageW = $state(0);
   let stageH = $state(0);
+  // Canciones de Deezer: suenan desde su web, con un enlace que caduca a los 15 minutos.
+  let cancionUrl = $state<string | null>(null);
+  let sinSonido = $state(false);
+  let portadaRota = $state(false);
+  let precarga: HTMLAudioElement | null = null;
+  let vigia: ReturnType<typeof setInterval> | undefined;
+  /** Segundos sin que avance el sonido de una canción antes de pasar al revelado. */
+  const CORTE_S = 6;
   const GRADA_REFRESH_MS = 20_000;
   /** Reacciones por toque que pueden empezar en un mismo segundo (las demás se descartan). */
   const MAX_REACCIONES_POR_SEGUNDO = 10;
@@ -87,8 +97,9 @@
   const drawnSet = $derived(new Set(drawn));
   const cards = $derived(event?.card_seed && event.num_cards ? generateCards(event.num_cards, event.card_seed) : []);
   const playingFor = $derived(g && g.lineWinners.length ? 'BINGO' : 'LÍNEA');
-  const isAV = $derived(!!current && (current.item.kind === 'video' || current.item.kind === 'audio') && current.playable && !!current.mediaUrl);
+  const isAV = $derived(!!current && (current.item.kind === 'video' || current.item.kind === 'audio') && current.playable && (!!current.mediaUrl || current.item.deezer_id != null));
   const unplayable = $derived([...loaded.values()].filter((l) => !l.playable));
+  const canciones = $derived([...loaded.values()].filter((l) => l.item.deezer_id != null && l.playable));
   /** El contenido de la bola actual no se desvela hasta el final de la reproducción. */
   const hidingCurrent = $derived(phase === 'extract' || phase === 'play' || phase === 'countdown');
 
@@ -299,6 +310,7 @@
     if (!g) return;
     if (g.index >= g.order.length) { phase = 'finished'; return; }
     phase = 'countdown';
+    prepararCancion(byBall.get(g.order[g.index]));
     if (conPresentador) tick().then(() => { ubicar(); actor.cuentaAtras(); });
     const n = settings.countdownSeconds;
     if (n <= 0) { extract(); return; }
@@ -348,18 +360,62 @@
     phase = 'play';
     const li = current;
     if (!li) { showNumberOnly(); return; }
+    const esCancion = li.item.deezer_id != null;
+    sinSonido = false; portadaRota = false; tProgress = 0;
+    if (esCancion && !li.playable) { sinSonido = true; reveal(); return; }
     if (isAV) {
       clearTimer();
       callar();
       actor.apartarse();
+      if (esCancion) {
+        const n = ++nCancion;
+        cancionUrl = null;
+        const url = await Promise.race([prepararCancion(li), new Promise<null>((r) => setTimeout(() => r(null), CORTE_S * 1000))]);
+        if (n !== nCancion || phase !== 'play' || current !== li) return;
+        if (!url) { sinSonido = true; reveal(); return; }
+        cancionUrl = url;
+      }
       await tick();
       startMedia();
+      if (esCancion) vigilar();
     } else {
       if (Math.random() < 0.35) presentar('antesClip');
       else if (conPresentador) tick().then(() => { ubicar(); actor.mirar(actor.puntos.bola ?? null, 2500); });
       const secs = li.item.kind === 'text' ? settings.textSeconds : settings.imageSeconds;
       startTimer(secs * 1000, reveal);
     }
+  }
+  let nCancion = 0;
+  /** Pide un enlace reciente al fragmento y empieza a cargarlo (se llama ya en la cuenta atrás).
+   * Devuelve null si no hay conexión o la canción no está disponible. */
+  async function prepararCancion(li: LoadedItem | undefined | null): Promise<string | null> {
+    if (li?.item.deezer_id == null || !li.playable) return null;
+    try { ponerCancion(li, await pedirCancion(li.item.deezer_id)); } catch { return null; }
+    const url = li.cancion?.fragmento ?? null;
+    if (url && precarga?.src !== url) {
+      precarga = new Audio();
+      precarga.preload = 'auto';
+      precarga.src = url;
+      if (li.thumbUrl) new Image().src = li.thumbUrl;
+    }
+    return url;
+  }
+  /** Si la red se corta a mitad de canción, el audio se queda parado sin avisar: se pasa al revelado. */
+  function vigilar() {
+    clearInterval(vigia);
+    const el = mediaEl;
+    let t = -1, quieto = 0;
+    vigia = setInterval(() => {
+      if (!el || phase !== 'play' || mediaEl !== el) { clearInterval(vigia); return; }
+      if (paused || el.currentTime !== t) { t = el.currentTime; quieto = 0; return; }
+      if (++quieto >= CORTE_S) cortar();
+    }, 1000);
+  }
+  function cortar() {
+    if (phase !== 'play' || current?.item.deezer_id == null) return;
+    clearInterval(vigia);
+    sinSonido = !mediaEl || mediaEl.currentTime - clipBounds(current.item, mediaEl).start < 1;
+    reveal();
   }
   function clipBounds(it: Item, el: HTMLMediaElement) {
     const start = it.clip_start ?? 0;
@@ -483,7 +539,7 @@
   const filaTimer = setInterval(() => { if (phase !== 'loading' && phase !== 'error') refreshCards(); }, GRADA_REFRESH_MS);
 
   onMount(() => { init(); poke(); });
-  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); live?.close(); escena.destruir(); });
+  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); clearInterval(vigia); live?.close(); escena.destruir(); });
 </script>
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
@@ -546,6 +602,11 @@
         {#if unplayable.length}
           <p class="warn">{unplayable.length} elementos no se pueden reproducir en este navegador; se mostrará su miniatura y su título.</p>
         {/if}
+        {#if canciones.some((l) => !l.cancion)}
+          <p class="warn">Sin conexión con Deezer: las canciones ({canciones.length}) no sonarán hasta que vuelva internet. Saldrán su número y su título.</p>
+        {:else if canciones.length}
+          <p class="hint">{canciones.length === 1 ? 'Hay 1 canción' : `Hay ${canciones.length} canciones`} de Deezer: necesita{canciones.length === 1 ? '' : 'n'} internet durante la partida.</p>
+        {/if}
         {#if g && g.index > 0}
           <p class="hint">Partida en curso: han salido {g.index} de {g.order.length} bolas.</p>
           <button class="start" onclick={begin}>Continuar partida</button>
@@ -560,7 +621,10 @@
           <!-- svelte-ignore a11y_media_has_caption -->
           <video bind:this={mediaEl} src={current.mediaUrl} playsinline preload="auto" ontimeupdate={onMediaTime} onended={reveal}></video>
         {:else if isAV}
-          <audio bind:this={mediaEl} src={current.mediaUrl} preload="auto" ontimeupdate={onMediaTime} onended={reveal}></audio>
+          {#if current.mediaUrl || cancionUrl}
+            <audio bind:this={mediaEl} src={current.mediaUrl ?? cancionUrl} preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></audio>
+          {/if}
+          {#if current.item.deezer_id != null}<div class="sello"><LogoDeezer alto={30} /></div>{/if}
           <div class="eq" aria-hidden="true">{#each Array(9) as _, i (i)}<span style="--i:{i}"></span>{/each}</div>
           <p class="question">🎵 ¿Qué suena?</p>
         {:else if current.item.kind === 'text'}
@@ -576,12 +640,25 @@
         <span class="ask">¿Sabes qué es?</span>
       </div>
     {:else if (phase === 'reveal' || phase === 'finished') && currentBall != null && !(phase === 'finished' && g?.bingoWinners.length)}
-      <div class="center reveal">
+      <div class="center reveal" style:padding-left={conPresentador ? `${presW}px` : null}>
         {#if current}
-          <div class="pop"><Ball number={currentBall} thumbUrl={current.thumbUrl} size={230} /></div>
-          {#if current.thumbUrl}<div class="bignum">{currentBall}</div>{/if}
-          <h2 class="title">{current.item.title}</h2>
+          {#if current.item.deezer_id != null && current.thumbUrl && !portadaRota}
+            <div class="pop disco">
+              <img src={current.thumbUrl} alt="" onerror={() => (portadaRota = true)} />
+              <span class="bola"><Ball number={currentBall} size={120} /></span>
+            </div>
+          {:else}
+            {@const mini = current.item.deezer_id != null ? null : current.thumbUrl}
+            <div class="pop"><Ball number={currentBall} thumbUrl={mini} size={230} /></div>
+            {#if mini}<div class="bignum">{currentBall}</div>{/if}
+          {/if}
+          <h2 class="title">{current.item.title.replace(' – ', '\u00a0– ')}</h2>
+          {#if current.cancion && !tituloCompleto(current.item.title, current.cancion)}
+            <p class="pista">{current.cancion.titulo} – {current.cancion.artista}</p>
+          {/if}
           {#if current.item.uploader_name}<p class="hint">Subido por {current.item.uploader_name}</p>{/if}
+          {#if sinSonido}<p class="hint">No se ha podido reproducir la canción.</p>{/if}
+          {#if current.item.deezer_id != null}<LogoDeezer alto={26} />{/if}
         {:else}
           <div class="pop"><Ball number={currentBall} size={300} /></div>
           <h2 class="ballno">¡El {currentBall}!</h2>
@@ -740,6 +817,7 @@
     position: absolute; top: 4.2rem; left: 50%; transform: translateX(-50%); font-family: var(--font-display);
     background: rgba(0,0,0,.55); padding: .3em 1em; border-radius: 999px; color: var(--gold); font-size: 1.3rem;
   }
+  .sello { position: absolute; top: 4.5rem; right: 1.5rem; z-index: 2; }
   .question { font-family: var(--font-display); font-size: 2.2rem; color: var(--gold); }
   .quote {
     margin: 0 8%; font-size: clamp(1.8rem, 4.5vw, 4rem); line-height: 1.25; text-align: center; color: var(--gold-2);
@@ -754,7 +832,11 @@
   @keyframes eq { to { height: 100%; } }
   .floating { position: absolute; bottom: 2rem; }
 
-  .reveal .title { font-size: clamp(2rem, 4.5vw, 3.6rem); margin: .5rem 0 0; color: var(--text); animation: fadeup .6s .3s both; }
+  .reveal .title { max-width: min(92%, 760px); text-wrap: balance; font-size: clamp(2rem, 4.5vw, 3.6rem); margin: .5rem 0 0; color: var(--text); animation: fadeup .6s .3s both; }
+  .disco { position: relative; margin: 0 40px 24px 0; }
+  .disco img { display: block; width: min(260px, 26vh); aspect-ratio: 1; object-fit: cover; border-radius: 18px; box-shadow: 0 14px 50px rgba(0, 0, 0, .55); }
+  .disco .bola { position: absolute; right: -48px; bottom: -28px; }
+  .pista { margin: 0; font-size: clamp(1.3rem, 2.4vw, 2rem); font-weight: 600; color: var(--gold-2); animation: fadeup .6s .45s both; }
   .winners { font-family: var(--font-display); font-size: 2.5rem; color: var(--gold-2); margin: 0; }
   .names { font-size: 2rem; font-weight: 700; margin: 0; }
 
