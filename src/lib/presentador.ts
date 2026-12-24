@@ -12,7 +12,8 @@ export const APODOS: Record<number, string> = {
 };
 
 export type Disparador =
-  | 'inicio' | 'bola' | 'antesClip' | 'revelado' | 'canto' | 'linea' | 'bingo' | 'falsa' | 'aUna' | 'sequia';
+  | 'inicio' | 'bola' | 'antesClip' | 'revelado' | 'canto' | 'linea' | 'bingo' | 'falsa' | 'aUna' | 'sequia'
+  | 'premios' | 'premioAUna' | 'premioGafe' | 'premioPesado' | 'premioContenido' | 'premiosFin';
 
 /** Variables que puede usar una frase. Una frase que pide una variable ausente no se elige. */
 export interface Vars { n?: number; apodo?: string; quien?: string; nombre?: string; k?: number }
@@ -64,6 +65,19 @@ export const FRASES: Frase[] = [
 
   { id: 'seq1', on: 'sequia', t: '¿Pero aquí nadie juega o qué?', gesto: 'sorpresa' },
   { id: 'seq2', on: 'sequia', t: 'Treinta bolas y ni una línea. Qué nivel.' },
+
+  // Premios: pueden ir a varias personas a la vez («Ana y Luis»), así que evitan concordar con el nombre.
+  { id: 'pre1', on: 'premios', t: '¡Que nadie se vaya! Quedan los premios que nadie ha pedido.', gesto: 'senala' },
+  { id: 'pre2', on: 'premios', t: 'Se acabó el bingo. Ahora, lo serio: los premios de la noche.', gesto: 'senala' },
+  { id: 'pun1', on: 'premioAUna', t: '¡{nombre}! {k} bolas a una, y nada. Hay amores más cortos.', gesto: 'sorpresa' },
+  { id: 'pun2', on: 'premioAUna', t: 'Para {nombre}: {k} bolas rozando la gloria. Rozando.', gesto: 'senala' },
+  { id: 'pga1', on: 'premioGafe', t: '{nombre}: {k} bolas seguidas sin tachar nada. Eso hay que entrenarlo.', gesto: 'sorpresa' },
+  { id: 'pga2', on: 'premioGafe', t: 'El gafe es para {nombre}. Mañana, nada de lotería a medias.', gesto: 'senala' },
+  { id: 'ppe1', on: 'premioPesado', t: '{nombre}: {k} toques al pobre muñeco. Ha pedido la baja.', gesto: 'sorpresa' },
+  { id: 'ppe2', on: 'premioPesado', t: 'Para {nombre}, con {k} toques. El muñeco todavía tiembla.', gesto: 'senala' },
+  { id: 'pco1', on: 'premioContenido', t: '{nombre}: {k} contenidos subidos. ¿Queda algo de batería?', gesto: 'sorpresa' },
+  { id: 'pco2', on: 'premioContenido', t: 'Gracias, {nombre}. Con {k} contenidos, media noche lleva esa firma.', gesto: 'senala' },
+  { id: 'pfi1', on: 'premiosFin', t: '¡Y esto es todo, familia! Un aplauso, que me lo he ganado.', gesto: 'celebra' },
 ];
 
 const VARS = ['n', 'apodo', 'quien', 'nombre', 'k'] as const;
