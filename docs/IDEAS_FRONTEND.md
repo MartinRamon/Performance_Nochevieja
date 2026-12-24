@@ -236,8 +236,25 @@ Una vez por partida, cada jugador puede «echar el mal de ojo» a otro tótem (e
 ### 6.4 Reacciones flotantes
 Durante el revelado, 5 reacciones fijas (🤣 😱 🔥 🍇 🥂) que suben por un lateral sin tapar el contenido, con tope por segundo. Patrón habitual en Kahoot y plataformas de eventos ([Kahoot](https://kahoot.com/?p=106343)); no hay datos independientes sobre su efecto.
 
+> **Estado (24/12/2026): implementado** (`src/lib/live.ts`, `src/components/Reacciones.svelte`, `src/routes/Player.svelte`).
+> - Se abren al revelar un contenido y se cierran cuando sale la bola siguiente. La TV lo anuncia en el estado (`rx`: número de la bola), lo que añade un mensaje de estado por bola con contenido.
+> - **No añaden envíos de los móviles:** viajan en el mismo mensaje que los toques (`rx: { ball, r: [5 cantidades] }`), con el mismo intervalo de 1 a 3 s que regula la TV. El límite del plan gratuito sigue siendo de 100 mensajes/s ([Supabase](https://supabase.com/docs/guides/realtime/limits), consultado el 24/12/2026).
+> - Cada pulsación se ve al momento en el propio móvil y las ajenas llegan agrupadas, como en las reacciones de Vercel Ship ([Liveblocks](https://liveblocks.io/blog/how-vercel-used-live-reactions-to-improve-engagement-on-their-vercel-ship-livestream)).
+> - En la TV suben por el lateral derecho, por detrás del texto, con un tope de ~12 por segundo y 40 a la vez; el resto se descarta.
+
 ### 6.5 Premios de la noche (resumen final)
 Al terminar, una secuencia tipo «resumen del año» calculada en la TV: el eterno «a una» (más bolas a una sin cantar), el gafe (racha seca más larga), el más pesado (más toques), el mejor en la quiniela, quien más contenido subió. Coste bajo (la TV ya tiene los datos) y cierra la partida con un momento social.
+
+> **Estado (24/12/2026): implementado** (`src/lib/premios.ts`, `src/components/Premios.svelte`; ensayo en `#/premios`).
+>
+> | Premio | Regla | Mínimo |
+> |---|---|---|
+> | La fábrica de recuerdos | Más contenidos en la partida por nombre de quien los subió (sin distinguir mayúsculas, tildes ni espacios) | 2 |
+> | El más pesado | Más toques a su personaje con la partida en marcha | 10 |
+> | El gafe de la noche | Racha más larga de bolas seguidas sin que saliera un número de su cartón | 8 |
+> | El eterno «a una» | Más bolas exactamente a un número del premio en juego (línea hasta que se da; después, bingo) sin llevárselo | 3 |
+>
+> Los empates se comparten, solo optan los cartones asignados y un premio que no llega al mínimo no se entrega. La entrega se inicia a mano («Entregar los premios» o la tecla →), para no pisar la celebración del bingo.
 
 ### 6.6 Tótem que evoluciona
 El tótem gana un accesorio por cada acierto (15 etapas); al final cada tótem cuenta visualmente cómo le ha ido a su dueño.
@@ -255,8 +272,8 @@ Para que quien juega en papel tenga tótem: el organizador se lo asigna desde el
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Extracciones: bombo de aire con física, entradas que se alternan y cinemáticas de números especiales (§4) | Implementada |
-| 2 | Tótems nuevos (catálogo por definir: no se usarán los actuales) con efectos mayores, asignación a cartón con un minitótem como marca, tótem evolutivo (§6.6) y reacciones flotantes (§6.4) | Pendiente de definir los tótems |
-| 3 | Premios de la partida (§6.5) | Pendiente |
+| 2 | Tótems nuevos (catálogo por definir: no se usarán los actuales) con efectos mayores, asignación a cartón con un minitótem como marca, tótem evolutivo (§6.6) y reacciones flotantes (§6.4) | Reacciones implementadas; el resto, pendiente de definir los tótems |
+| 3 | Premios de la partida (§6.5) | Implementada |
 
 Fuera de este plan: quiniela, mal de ojo y la pausa de medianoche (la partida no coincidirá con las 00:00). La voz del presentador se decidirá más adelante (probablemente un clon de voz con ElevenLabs, que exige el consentimiento de la persona clonada: §3.2).
 
