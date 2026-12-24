@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { backend } from '../../lib/backend';
   import { formatBytes } from '../../lib/media';
   import { TOTAL_BALLS } from '../../lib/cards';
+  import { SinConexion, cancion as pedirCancion, tituloCompleto, type Cancion } from '../../lib/deezer';
+  import LogoDeezer from '../../components/LogoDeezer.svelte';
   import type { Item, ItemPatch } from '../../lib/types';
 
   interface Props {
@@ -18,13 +20,21 @@
   let ball = $state<number | null>(untrack(() => item.ball_number));
   let error = $state('');
   let mediaEl = $state<HTMLMediaElement | null>(null);
+  let cancion = $state.raw<Cancion | null>(null);
+  let sonando = $state(false);
 
   onMount(async () => {
     try {
+      if (item.deezer_id != null) {
+        cancion = await pedirCancion(item.deezer_id);
+        playable = !!cancion?.fragmento;
+        if (!playable) { error = cancion ? 'Deezer no ofrece un fragmento de esta canción aquí.' : 'Esta canción ya no está en Deezer.'; onPlayable(item.id, false); }
+      }
       if (item.storage_path) url = await backend.mediaUrl(item.storage_path);
       if (item.thumb_path) thumbUrl = await backend.mediaUrl(item.thumb_path);
     } catch (e) {
       error = (e as Error).message;
+      if (e instanceof SinConexion) return; // no se sabe si se podrá reproducir
       playable = false;
       onPlayable(item.id, false);
     }
@@ -44,11 +54,18 @@
   function onTime() {
     if (mediaEl && item.clip_end != null && mediaEl.currentTime >= item.clip_end) mediaEl.pause();
   }
-  function playClip() {
+  async function playClip() {
+    if (item.deezer_id != null) {
+      if (sonando) { mediaEl?.pause(); return; }
+      error = '';
+      try { cancion = await pedirCancion(item.deezer_id); } catch (e) { error = (e as Error).message; return; }
+      await tick();
+    }
     if (!mediaEl) return;
     mediaEl.currentTime = item.clip_start ?? 0;
-    mediaEl.play();
+    mediaEl.play().catch(() => { error = 'No se ha podido reproducir.'; });
   }
+  onDestroy(() => mediaEl?.pause());
   async function patch(p: ItemPatch) {
     error = '';
     try { await backend.updateItem(item.id, p); await onChanged(); } catch (e) { error = (e as Error).message; }
@@ -78,6 +95,13 @@
         onloadeddata={onLoaded} onerror={onError} ontimeupdate={onTime}></video>
     {:else if item.kind === 'audio' && url}
       <div class="audio"><span>🎵</span><audio bind:this={mediaEl} src={url} preload="metadata" controls onloadedmetadata={onLoaded} onerror={onError} ontimeupdate={onTime}></audio></div>
+    {:else if item.deezer_id != null}
+      {#if cancion?.portadaGrande}<img src={cancion.portadaGrande} alt="" />{:else}<div class="audio">🎵</div>{/if}
+      {#if cancion?.fragmento}
+        <audio bind:this={mediaEl} src={cancion.fragmento} preload="none" ontimeupdate={onTime}
+          onplay={() => (sonando = true)} onpause={() => (sonando = false)}></audio>
+      {/if}
+      <span class="sello"><LogoDeezer alto={14} /></span>
     {:else if item.kind === 'text'}
       <blockquote>{item.text_content}</blockquote>
     {:else}
@@ -101,8 +125,9 @@
     <p class="hint">
       {item.uploader_name ?? 'Anónimo'}{item.size_bytes ? ` · ${formatBytes(item.size_bytes)}` : ''}
       {#if item.clip_start != null && item.clip_end != null} · recorte {item.clip_start}–{item.clip_end} s
-        <button class="small secondary" onclick={playClip}>▶</button>{/if}
+        <button class="small secondary" onclick={playClip} aria-label={sonando ? 'Parar' : 'Escuchar el recorte'}>{sonando ? '❚❚' : '▶'}</button>{/if}
     </p>
+    {#if cancion && !tituloCompleto(item.title, cancion)}<p class="hint">Canción: {cancion.titulo} – {cancion.artista}</p>{/if}
     <div class="row">
       {#if item.status !== 'approved'}<button class="small" onclick={() => patch({ status: 'approved' })}>Aprobar</button>{/if}
       {#if item.status !== 'rejected'}<button class="small secondary" onclick={() => patch({ status: 'rejected' })}>Rechazar</button>{/if}
@@ -116,10 +141,11 @@
   .mod { padding: .7rem; display: grid; gap: .6rem; align-content: start; }
   .mod.approved { border-color: rgba(61,220,132,.6); }
   .mod.rejected { opacity: .6; }
-  .media { background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 10; display: grid; place-items: center; }
+  .media { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16 / 10; display: grid; place-items: center; }
   .media img, .media video { width: 100%; height: 100%; object-fit: contain; }
   .audio { display: grid; place-items: center; gap: .5rem; font-size: 2.5rem; width: 100%; padding: .5rem; }
   .audio audio { width: 100%; }
+  .sello { position: absolute; right: 6px; bottom: 6px; background: rgba(0, 0, 0, .7); border-radius: 8px; }
   blockquote { margin: 0; padding: 1rem; font-size: 1.05rem; font-style: italic; color: var(--gold-2); }
   .meta { display: grid; gap: .45rem; }
   .meta .hint { margin: 0; }

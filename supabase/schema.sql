@@ -44,6 +44,7 @@ create table if not exists public.items (
   title text not null check (char_length(title) between 1 and 60),
   text_content text check (text_content is null or char_length(text_content) between 1 and 280),
   storage_path text,
+  deezer_id bigint,
   thumb_path text,
   mime text,
   size_bytes bigint,
@@ -56,12 +57,20 @@ create table if not exists public.items (
   uploader_name text check (uploader_name is null or char_length(uploader_name) <= 40),
   created_at timestamptz not null default now(),
   constraint items_text_kind check ((kind = 'text') = (text_content is not null)),
-  constraint items_media_path check (kind = 'text' or storage_path is not null),
   constraint items_clip check (clip_start is null or clip_end is null or clip_end > clip_start)
 );
 -- Migración desde la versión por categorías (no hace nada en una instalación nueva).
 alter table public.items add column if not exists ball_number int check (ball_number between 1 and 90);
 alter table public.items drop column if exists category_id;
+-- Canciones de Deezer: audio sin fichero propio. Solo se guarda el identificador de la canción;
+-- el título lo escribe quien la envía y el sonido se reproduce desde Deezer.
+alter table public.items add column if not exists deezer_id bigint;
+alter table public.items drop constraint if exists items_media_path;
+alter table public.items add constraint items_media_path
+  check (kind = 'text' or storage_path is not null or (kind = 'audio' and deezer_id is not null));
+alter table public.items drop constraint if exists items_deezer;
+alter table public.items add constraint items_deezer
+  check (deezer_id is null or (deezer_id > 0 and kind = 'audio' and storage_path is null));
 alter table public.events drop column if exists card_categories;
 drop table if exists public.categories cascade;
 
@@ -136,6 +145,7 @@ begin
   return jsonb_build_object(
     'event_name', e.name,
     'uploads_open', e.uploads_open,
+    'songs', true, -- la base de datos admite canciones de Deezer (la web muestra el buscador)
     'max_clip_seconds', coalesce((e.settings ->> 'maxClipSeconds')::int, 20));
 end $$;
 
@@ -163,10 +173,10 @@ begin
   select count(*) into v_count from public.items where event_id = e.id and uploader_id = v_uid;
   if v_count >= 50 then raise exception 'Has alcanzado el máximo de 50 envíos'; end if;
 
-  insert into public.items (event_id, kind, title, text_content, storage_path,
+  insert into public.items (event_id, kind, title, text_content, storage_path, deezer_id,
     thumb_path, mime, size_bytes, duration_s, clip_start, clip_end, uploader_id, uploader_name)
   values (e.id, p_item ->> 'kind', p_item ->> 'title',
-    p_item ->> 'text_content', v_path, v_thumb, p_item ->> 'mime',
+    p_item ->> 'text_content', v_path, (p_item ->> 'deezer_id')::bigint, v_thumb, p_item ->> 'mime',
     (p_item ->> 'size_bytes')::bigint, (p_item ->> 'duration_s')::real,
     (p_item ->> 'clip_start')::real, (p_item ->> 'clip_end')::real, v_uid,
     nullif(p_item ->> 'uploader_name', ''))

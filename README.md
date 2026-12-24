@@ -1,6 +1,6 @@
 # Bingo multimedia de Nochevieja
 
-Aplicación web para jugar al bingo con contenido de los invitados (fotos, vídeos, audios y textos).
+Aplicación web para jugar al bingo con contenido de los invitados (fotos, vídeos, audios, canciones y textos).
 
 - Bingo español de **90 bolas**: cartones de 3×9 con 15 números (línea y bingo), generados en series de 6 que contienen del 1 al 90 sin repetir; se imprimen en PDF (6 por A4) y/o se usan en el móvil.
 - Los invitados suben contenido; el organizador lo modera. Al generar los cartones, cada elemento aprobado recibe **al azar un número de bola** (reasignable).

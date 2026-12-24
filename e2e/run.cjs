@@ -9,7 +9,7 @@ const ROOT = path.resolve(__dirname, '..');
 const MEDIA = path.join(__dirname, 'media');
 const OUT = path.join(__dirname, 'out');
 const PORT = 4179;
-const BASE = `http://localhost:${PORT}/`;
+const BASE = process.env.BASE || `http://localhost:${PORT}/`; // BASE: servidor ya abierto
 const SLUG = 'fiesta-test';
 const SCALE = Number(process.env.SCALE || 1);
 fs.mkdirSync(OUT, { recursive: true });
@@ -31,7 +31,7 @@ async function modCard(page, title) {
 const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()).replace(/\D/g, ''));
 
 (async () => {
-  const server = spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
+  const server = process.env.BASE ? null : spawn(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'preview', '--port', String(PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore' });
   for (let i = 0; i < 50; i++) { try { await fetch(BASE); break; } catch { await sleep(200); } }
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 820 }, deviceScaleFactor: SCALE });
@@ -260,8 +260,8 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
         await page.waitForSelector('.reveal .title'); await sleep(1300); await shot(page, '13-bombo-revelado');
         check(true, 'bola con contenido: número → reproducción → título');
         shotMedia = true;
-      } else if (!shotEmpty && await page.locator('.reveal').count() && !(await page.locator('.reveal .title').count())) {
-        await sleep(900); await shot(page, '13b-bombo-solo-numero');
+      } else if (!shotEmpty && await page.locator('.rotulo:has-text("¡A marcar!")').count()) {
+        await sleep(400); await shot(page, '13b-bombo-solo-numero');
         check(true, 'bola sin contenido: solo número');
         shotEmpty = true;
       }
@@ -284,7 +284,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     for (let k = 0; k < 600 && !w.length; k++) {
       await page.keyboard.press('ArrowRight');
       await sleep(150);
-      if (await page.locator('.reveal').count()) w = await winners();
+      if (await page.locator('.reveal, .rotulo').count()) w = await winners();
     }
     check(w.length > 0, `hay línea en cartón(es) ${w.join(', ')}`);
     await page.keyboard.press('v');
@@ -307,7 +307,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     for (let k = 0; k < 900 && !b.length; k++) {
       await page.keyboard.press('ArrowRight');
       await sleep(120);
-      if (await page.locator('.reveal').count()) b = await winners();
+      if (await page.locator('.reveal, .rotulo').count()) b = await winners();
       if (await page.locator('text=Se han acabado las bolas').count()) break;
     }
     check(b.length > 0, `hay bingo en cartón(es) ${b.join(', ')}`);
@@ -329,6 +329,6 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     real.slice(0, 20).forEach((e) => console.log('  ', e));
     if (real.length) process.exitCode = 1;
     await browser.close();
-    server.kill();
+    server?.kill();
   }
 })();

@@ -3,6 +3,8 @@
   import { ACCEPT, formatBytes, formatSeconds, kindOf, normalizeMime, probeDuration, processImage, videoThumbnail } from '../lib/media';
   import type { ItemKind, NewItem, UploadContext } from '../lib/types';
   import { burst } from '../lib/fx';
+  import { tituloBola } from '../lib/deezer';
+  import BuscadorCanciones, { type CancionElegida } from '../components/BuscadorCanciones.svelte';
   import { onMount, untrack } from 'svelte';
 
   let { slug, code: initialCode }: { slug: string; code: string } = $props();
@@ -12,7 +14,9 @@
   let loadError = $state('');
 
   let name = $state(localStorage.getItem('bingo:uploader') ?? '');
-  let mode = $state<'file' | 'text'>('file');
+  let mode = $state<'file' | 'song' | 'text'>('file');
+  let elegida = $state.raw<CancionElegida | null>(null);
+  let tituloPuesto = ''; // título propuesto al elegir canción (se cambia con ella si no se ha editado)
   let file = $state<File | null>(null);
   let kind = $state<ItemKind | null>(null);
   let previewUrl = $state<string | null>(null);
@@ -100,6 +104,10 @@
     if (mediaEl && playableHere && mediaEl.currentTime >= clipEnd) mediaEl.pause();
   }
 
+  function onElegir(c: CancionElegida) {
+    if (!title.trim() || title === tituloPuesto) title = tituloPuesto = tituloBola(c.cancion);
+  }
+
   async function submit(e: Event) {
     e.preventDefault();
     error = '';
@@ -107,15 +115,20 @@
     if (!title.trim()) { error = 'Escribe un título corto.'; return; }
     if (mode === 'text' && !text.trim()) { error = 'Escribe el texto.'; return; }
     if (mode === 'file' && !file) { error = 'Elige un fichero.'; return; }
+    if (mode === 'song' && !elegida) { error = 'Elige una canción.'; return; }
     busy = true;
     localStorage.setItem('bingo:uploader', name.trim());
     try {
       const item: NewItem = {
-        kind: mode === 'text' ? 'text' : kind!, title: title.trim(),
+        kind: mode === 'text' ? 'text' : mode === 'song' ? 'audio' : kind!, title: title.trim(),
         text_content: mode === 'text' ? text.trim() : null, storage_path: null, thumb_path: null,
         mime: null, size_bytes: null, duration_s: null, clip_start: null, clip_end: null,
         uploader_name: name.trim() || null,
       };
+      if (mode === 'song' && elegida) {
+        item.deezer_id = elegida.cancion.id;
+        item.duration_s = round(elegida.duracion); item.clip_start = elegida.inicio; item.clip_end = elegida.fin;
+      }
       if (mode === 'file' && file && kind) {
         if (kind === 'image') {
           status = 'Preparando imagen…';
@@ -146,7 +159,7 @@
       await backend.submitItem(slug, code.trim(), item);
       sent = [{ title: item.title, kind: item.kind }, ...sent];
       localStorage.setItem(sentKey, JSON.stringify(sent));
-      title = ''; text = '';
+      title = ''; text = ''; elegida = null; tituloPuesto = '';
       resetFile();
       status = '';
       burst(0.6);
@@ -177,13 +190,14 @@
     {#if !ctx.uploads_open}
       <p class="warn">La recogida de contenido está cerrada.</p>
     {:else}
-      <p class="hint">Sube una foto, un vídeo, un audio o una frase. Cada contenido aprobado se asociará a un número del bingo: cuando salga esa bola se reproducirá en la pantalla grande y el título se revelará al final, así que elige algo que dé juego para adivinar.</p>
+      <p class="hint">Sube una foto, un vídeo, un audio{ctx.songs ? ', una canción' : ''} o una frase. Cada contenido aprobado se asociará a un número del bingo: cuando salga esa bola se reproducirá en la pantalla grande y el título se revelará al final, así que elige algo que dé juego para adivinar.</p>
       <form class="card-panel" onsubmit={submit}>
         <label for="name">Tu nombre (opcional)</label>
         <input id="name" bind:value={name} maxlength="40" />
 
         <div class="tabs" role="tablist">
           <button type="button" class:secondary={mode !== 'file'} onclick={() => (mode = 'file')}>📎 Foto, vídeo o audio</button>
+          {#if ctx.songs}<button type="button" class:secondary={mode !== 'song'} onclick={() => (mode = 'song')}>🎵 Canción</button>{/if}
           <button type="button" class:secondary={mode !== 'text'} onclick={() => (mode = 'text')}>💬 Texto</button>
         </div>
 
@@ -214,6 +228,8 @@
               <p class="warn">Este navegador no puede reproducir el fichero, así que no se puede recortar aquí. Se subirá entero y el organizador comprobará si funciona (en iPhone: Ajustes › Cámara › Formatos › «Más compatible»).</p>
             {/if}
           {/if}
+        {:else if mode === 'song'}
+          <BuscadorCanciones max={maxClip} bind:elegida {onElegir} />
         {:else}
           <label for="txt">Texto (máx. 280)</label>
           <textarea id="txt" bind:value={text} maxlength="280" rows="4"></textarea>
@@ -221,6 +237,7 @@
 
         <label for="title">Título corto de la bola</label>
         <input id="title" bind:value={title} maxlength="60" placeholder="Ej.: El baile del tío Paco" required />
+        {#if mode === 'song'}<p class="hint titulo-cancion">Se verá en la pantalla al desvelar la bola, junto con la portada.</p>{/if}
 
         {#if error}<p class="error">{error}</p>{/if}
         {#if status}<p class="ok">{status}</p>{/if}
@@ -245,6 +262,7 @@
   .preview audio { width: 100%; display: block; }
   .clip { border: 1px solid var(--border); border-radius: 12px; margin-top: .8rem; }
   .clip input[type='range'] { padding: 0; accent-color: var(--gold); }
+  .titulo-cancion { margin: .4rem 0 0; }
   .actions { justify-content: flex-end; margin-top: 1rem; }
   .sent { margin-top: 1.2rem; }
   .sent ul { margin: 0; padding-left: 1.2rem; }

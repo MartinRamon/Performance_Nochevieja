@@ -42,6 +42,8 @@ export interface Item {
   ball_number: number | null; // 1..90; se asigna al azar al generar los cartones
   text_content: string | null;
   storage_path: string | null;
+  /** Canción de Deezer (kind 'audio' sin fichero). Falta si la base de datos aún no se ha actualizado. */
+  deezer_id?: number | null;
   thumb_path: string | null;
   mime: string | null;
   size_bytes: number | null;
@@ -65,6 +67,8 @@ export interface UploadContext {
   event_name: string;
   uploads_open: boolean;
   max_clip_seconds: number;
+  /** La base de datos admite canciones de Deezer (falta en versiones anteriores del esquema). */
+  songs?: boolean;
 }
 
 export interface CardRow {
@@ -90,6 +94,8 @@ export interface NewItem {
   title: string;
   text_content: string | null;
   storage_path: string | null;
+  /** Canción de Deezer (kind 'audio' sin fichero). Falta si la base de datos aún no se ha actualizado. */
+  deezer_id?: number | null;
   thumb_path: string | null;
   mime: string | null;
   size_bytes: number | null;

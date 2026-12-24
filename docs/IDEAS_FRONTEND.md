@@ -20,7 +20,7 @@ Fecha: 17/12/2026. Evento: 31/12/2026 (14 días). Documento de análisis: no imp
 | Efectos | `canvas-confetti` (`burst`, `fireworks`) | `src/lib/fx.ts` |
 | Tema | Variables CSS centralizadas (colores, fuentes Bungee/Fredoka) | `src/theme.css` |
 | Móvil | Cartón con marcado manual, botones «¡LÍNEA!/¡BINGO!» que solo muestran el número a pantalla completa | `src/routes/Player.svelte` |
-| Robustez | La TV precarga los medios y sigue funcionando sin red (decisión D12) | `src/lib/preload.ts` |
+| Robustez | La TV precarga los medios y sigue funcionando sin red (decisión D12); las canciones de Deezer necesitan red y, si falla, salen sin sonido | `src/lib/preload.ts` |
 | Audio | El gesto «¡Comenzar!» ya desbloquea la reproducción con sonido en la TV | `Bombo.svelte` |
 
 Implicaciones de diseño que se derivan:
