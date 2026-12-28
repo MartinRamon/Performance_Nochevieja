@@ -53,6 +53,22 @@ describe('bombo físico', () => {
     expect(salio).toBe(true);
   });
 
+  it('cancela una extracción a medias sin llamar a onSale ni dejar la bola atascada', () => {
+    const b = nuevo();
+    b.modo = 'mezcla';
+    avanza(b, 500);
+    let salio = false;
+    b.extraer(15, () => (salio = true));
+    avanza(b, 300);
+    expect(b.extrayendo).toBe(15);
+    b.cancelarExtraccion();
+    expect(b.extrayendo).toBe(null);
+    expect(b.vista().some((p) => p.n === 15)).toBe(false);
+    avanza(b, 2000);
+    expect(salio).toBe(false);
+    expect(b.cuantas).toBe(89);
+  });
+
   it('se sincroniza con las bolas que quedan (p. ej., al reanudar una partida)', () => {
     const b = nuevo();
     b.sincronizar(todas().filter((n) => n % 2));

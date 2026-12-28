@@ -4,12 +4,13 @@
   import { TOTAL_BALLS, checkCard, generateCards } from '../lib/cards';
   import { fireworks, burst } from '../lib/fx';
   import { drawnNumbers, loadGame, newGame, saveGame, type GameState } from '../lib/game';
-  import { ponerCancion, preloadItems, type LoadedItem } from '../lib/preload';
+  import { ponerCancion, preloadItems, releaseLoadedItems, type LoadedItem } from '../lib/preload';
   import { cancion as pedirCancion, tituloCompleto } from '../lib/deezer';
   import { LiveHost, type LivePhase, type LiveStatus, type SalaEvent } from '../lib/live';
   import { href, route } from '../lib/router.svelte';
   import Presentador from '../components/Presentador.svelte';
   import { APODOS, varsBola, type Disparador, type Vars } from '../lib/presentador';
+  import { vocesEs } from '../lib/voz';
   import { ESPECIALES, duracionSalida, siguienteEntrada, type Entrada } from '../lib/extraccion';
   import { Actor, type Punto } from '../lib/actuacion';
   import { Escena } from '../lib/presentadorEscena';
@@ -79,9 +80,18 @@
   // Canciones de Deezer: suenan desde su web, con un enlace que caduca a los 15 minutos.
   let cancionUrl = $state<string | null>(null);
   let sinSonido = $state(false);
+  let mediaErrNote = $state<string | null>(null);
   let portadaRota = $state(false);
   let precarga: HTMLAudioElement | null = null;
   let vigia: ReturnType<typeof setInterval> | undefined;
+  let inicioTimer: ReturnType<typeof setTimeout> | undefined;
+  let aUnaTimer: ReturnType<typeof setTimeout> | undefined;
+  let sequiaTimer: ReturnType<typeof setTimeout> | undefined;
+  let lineCelebrationTimer: ReturnType<typeof setTimeout> | undefined;
+  let lineActorTimer: ReturnType<typeof setTimeout> | undefined;
+  let stopFireworks: (() => void) | null = null;
+  let wakeLock: { release?: () => Promise<void> } | null = null;
+  let wakeLockWanted = false;
   /** Segundos sin que avance el sonido de una canción antes de pasar al revelado. */
   const CORTE_S = 6;
   const GRADA_REFRESH_MS = 20_000;
@@ -107,10 +117,11 @@
   const cards = $derived(event?.card_seed && event.num_cards ? generateCards(event.num_cards, event.card_seed) : []);
   const playingFor = $derived(g && g.lineWinners.length ? 'BINGO' : 'LÍNEA');
   const isAV = $derived(!!current && (current.item.kind === 'video' || current.item.kind === 'audio') && current.playable && (!!current.mediaUrl || current.item.deezer_id != null));
+  const previewImg = $derived(current ? (current.item.kind === 'image' ? current.mediaUrl : current.thumbUrl) : null);
   const unplayable = $derived([...loaded.values()].filter((l) => !l.playable));
   const canciones = $derived([...loaded.values()].filter((l) => l.item.deezer_id != null && l.playable));
   /** El contenido de la bola actual no se desvela hasta el final de la reproducción. */
-  const hidingCurrent = $derived(phase === 'extract' || phase === 'play' || phase === 'countdown');
+  const hidingCurrent = $derived((phase === 'extract' && !saliendo) || phase === 'play');
 
   // ---------- temporizador pausable ----------
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -151,12 +162,14 @@
       event = await backend.getEvent(slug);
       items = await backend.listItems(event.id);
       cardRows = await backend.listCards(event.id).catch(() => []);
-      localStorage.setItem(snapKey, JSON.stringify({ event, items, cardRows }));
+      try { localStorage.setItem(snapKey, JSON.stringify({ event, items, cardRows })); } catch { /* cuota llena */ }
     } catch (e) {
       // Sin red: usar la última copia guardada (los medios están en caché).
-      const snap = localStorage.getItem(snapKey);
+      let snap: string | null = null;
+      try { snap = localStorage.getItem(snapKey); } catch { /* sin almacenamiento */ }
       if (!snap) { phase = 'error'; errorMsg = (e as Error).message; return; }
-      ({ event, items, cardRows } = JSON.parse(snap));
+      try { ({ event, items, cardRows } = JSON.parse(snap)); }
+      catch { phase = 'error'; errorMsg = (e as Error).message; return; }
       offlineNote = 'Sin conexión: usando la última copia guardada del evento.';
     }
     if (!event!.frozen || !event!.card_seed) { phase = 'error'; errorMsg = 'Primero hay que generar los cartones.'; return; }
@@ -221,7 +234,12 @@
     if (conPresentador) escena.frase(on, v, { prioridad, ...o });
   }
   /** Calla al presentador (p. ej., antes de un vídeo o audio: el contenido manda). */
-  function callar() { escena.callar(); }
+  function callar() {
+    clearTimeout(inicioTimer);
+    clearTimeout(aUnaTimer);
+    clearTimeout(sequiaTimer);
+    escena.callar();
+  }
   /** Punto de un elemento respecto al sitio del presentador (centro, a la altura de los hombros), en anchos. */
   function puntoDe(el: Element | null | undefined): Punto | undefined {
     if (!el || !presEl) return undefined;
@@ -245,7 +263,13 @@
     const t = Date.now();
     if (t - ultimoAUna < 60_000) return;
     ultimoAUna = t;
-    setTimeout(() => { actor.aUna(); presentar('aUna', { k: aUna }); }, 2500);
+    clearTimeout(aUnaTimer);
+    aUnaTimer = setTimeout(() => {
+      if (!paused && !verifyOpen && ['extract', 'reveal'].includes(phase)) {
+        actor.aUna();
+        presentar('aUna', { k: aUna });
+      }
+    }, 2500);
   });
   function onToque(card: number, n: number) {
     // Cuentan para los premios aunque no quepa su animación.
@@ -311,14 +335,27 @@
   const history = $derived(drawn.slice().reverse().slice(0, 3));
   const aUna = $derived(fila.filter((t) => t.status.mood === 'cerca').length);
 
+  async function acquireWakeLock() {
+    if (!wakeLockWanted || document.visibilityState !== 'visible') return;
+    try { wakeLock = await (navigator as any).wakeLock?.request('screen') ?? null; } catch { /* opcional */ }
+  }
+  function onVisibility() {
+    if (document.visibilityState === 'visible') acquireWakeLock();
+  }
+
   // ---------- flujo de la partida ----------
   // cuenta atrás → extracción (se canta el número: es cuando se marca) →
   //   con contenido: reproducción → revelado del título;  sin contenido: solo el número.
   async function begin() {
     if (!g) { g = newGame(slug, event!.card_seed!); persist(); }
-    try { await (navigator as any).wakeLock?.request('screen'); } catch { /* opcional */ }
+    wakeLockWanted = true;
+    await acquireWakeLock();
     if (g.bingoWinners.length || g.index >= g.order.length) { phase = 'finished'; return; }
-    if (g.index === 0 && conPresentador) { actor.entrar(); setTimeout(() => presentar('inicio'), 900); }
+    if (g.index === 0 && conPresentador) {
+      actor.entrar();
+      clearTimeout(inicioTimer);
+      inicioTimer = setTimeout(() => { if (!paused && !verifyOpen && phase !== 'play') presentar('inicio'); }, 900);
+    }
     nextBall();
   }
   function persist() { if (g) saveGame($state.snapshot(g) as GameState); }
@@ -341,7 +378,13 @@
     const bola = g!.order[g!.index - 1];
     if (!sequiaDicha && g!.index === 30 && !g!.lineWinners.length) {
       sequiaDicha = true;
-      setTimeout(() => { actor.sequia(); presentar('sequia'); }, 3200);
+      clearTimeout(sequiaTimer);
+      sequiaTimer = setTimeout(() => {
+        if (!paused && !verifyOpen && ['extract', 'reveal'].includes(phase)) {
+          actor.sequia();
+          presentar('sequia');
+        }
+      }, 3200);
     }
     entrada = siguienteEntrada(entrada);
     saliendo = true;
@@ -377,10 +420,11 @@
   async function play() {
     phase = 'play';
     rxBola = null; // al repetir un contenido, las reacciones esperan a su nuevo revelado
+    clearInterval(vigia);
     const li = current;
     if (!li) { showNumberOnly(); return; }
     const esCancion = li.item.deezer_id != null;
-    sinSonido = false; portadaRota = false; tProgress = 0;
+    sinSonido = false; mediaErrNote = null; portadaRota = false; tProgress = 0;
     if (esCancion && !li.playable) { sinSonido = true; reveal(); return; }
     if (isAV) {
       clearTimer();
@@ -396,7 +440,7 @@
       }
       await tick();
       startMedia();
-      if (esCancion) vigilar();
+      vigilar();
     } else {
       if (Math.random() < 0.35) presentar('antesClip');
       else if (conPresentador) tick().then(() => { ubicar(); actor.mirar(actor.puntos.bola ?? null, 2500); });
@@ -409,7 +453,10 @@
    * Devuelve null si no hay conexión o la canción no está disponible. */
   async function prepararCancion(li: LoadedItem | undefined | null): Promise<string | null> {
     if (li?.item.deezer_id == null || !li.playable) return null;
-    try { ponerCancion(li, await pedirCancion(li.item.deezer_id)); } catch { return null; }
+    try {
+      ponerCancion(li, await pedirCancion(li.item.deezer_id));
+      loaded = new Map(loaded);
+    } catch { return null; }
     const url = li.cancion?.fragmento ?? null;
     if (url && precarga?.src !== url) {
       precarga = new Audio();
@@ -419,7 +466,7 @@
     }
     return url;
   }
-  /** Si la red se corta a mitad de canción, el audio se queda parado sin avisar: se pasa al revelado. */
+  /** Si la red se corta o un vídeo/audio local se atasca sin avanzar, pasa al revelado tras CORTE_S s. */
   function vigilar() {
     clearInterval(vigia);
     const el = mediaEl;
@@ -431,9 +478,11 @@
     }, 1000);
   }
   function cortar() {
-    if (phase !== 'play' || current?.item.deezer_id == null) return;
+    if (phase !== 'play' || !current || !isAV) return;
     clearInterval(vigia);
-    sinSonido = !mediaEl || mediaEl.currentTime - clipBounds(current.item, mediaEl).start < 1;
+    const sinInicio = !mediaEl || mediaEl.currentTime - clipBounds(current.item, mediaEl).start < 1;
+    if (current.item.deezer_id != null) sinSonido = sinInicio;
+    else if (sinInicio) mediaErrNote = 'No se ha podido reproducir este contenido.';
     reveal();
   }
   function clipBounds(it: Item, el: HTMLMediaElement) {
@@ -446,8 +495,15 @@
     if (!mediaEl || !current) return;
     const el = mediaEl;
     const go = () => {
-      el.currentTime = clipBounds(current!.item, el).start;
-      if (!paused) el.play().catch(() => { needsGesture = true; paused = true; });
+      if (phase !== 'play' || mediaEl !== el || !current) return;
+      el.currentTime = clipBounds(current.item, el).start;
+      if (!paused) {
+        el.play().catch((err) => {
+          if (err?.name === 'AbortError' || phase !== 'play' || mediaEl !== el) return;
+          needsGesture = true;
+          if (!paused) { paused = true; pauseTimer(); }
+        });
+      }
     };
     if (el.readyState >= 1) go(); else el.addEventListener('loadedmetadata', go, { once: true });
   }
@@ -460,6 +516,7 @@
   function reveal() {
     if (phase !== 'play' || !g || !current) return;
     clearTimer();
+    clearInterval(vigia);
     mediaEl?.pause();
     phase = 'reveal';
     rxBola = currentBall;
@@ -469,7 +526,7 @@
     scheduleNext(settings.revealSeconds);
   }
   function replay() {
-    if (!current || premios || !(phase === 'reveal' || phase === 'play' || phase === 'finished')) return;
+    if (verifyOpen || !current || premios || !(phase === 'reveal' || phase === 'play' || phase === 'finished')) return;
     clearTimer();
     play();
   }
@@ -510,7 +567,7 @@
     clearTimeout(frasePremio); // si se avanza deprisa, que no llegue tarde la del anterior
     if (paso === 'sobre') { callar(); return; }
     if (paso === 'inicio') { actor.volver(); actor.irA(0); presentar('premios', {}, 3); return; }
-    if (paso === 'fin') { fireworks(5000); presentar('premiosFin', {}, 3); return; }
+    if (paso === 'fin') { stopFireworks?.(); stopFireworks = fireworks(5000); presentar('premiosFin', {}, 3); return; }
     if (!p) return;
     burst(0.6);
     for (const w of p.ganadores) if (w.card != null) reaccionar(w.card, { n: 3 });
@@ -518,13 +575,20 @@
     frasePremio = setTimeout(() => presentar(FRASE_PREMIO[p.id], { nombre, k: p.k }, 3), 900);
   }
   function togglePause() {
-    if (!['countdown', 'extract', 'play', 'reveal'].includes(phase)) return;
+    if (verifyOpen || !['countdown', 'extract', 'play', 'reveal'].includes(phase)) return;
     paused = !paused;
     if (paused) { pauseTimer(); mediaEl?.pause(); }
     else {
       needsGesture = false;
       resumeTimer();
-      if (phase === 'play' && isAV) mediaEl?.play().catch(() => { needsGesture = true; paused = true; });
+      if (phase === 'play' && isAV && mediaEl) {
+        const el = mediaEl;
+        el.play().catch((err) => {
+          if (err?.name === 'AbortError' || phase !== 'play' || mediaEl !== el) return;
+          needsGesture = true;
+          if (!paused) { paused = true; pauseTimer(); }
+        });
+      }
     }
   }
 
@@ -559,27 +623,38 @@
     if (kind === 'line') g.lineAt ??= drawn.length;
     persist();
     celebration = `${kind === 'line' ? '¡LÍNEA!' : '¡BINGO!'} Cartón nº ${verifyN}${vRow?.player_name ? ` · ${vRow.player_name}` : ''}`;
-    fireworks(kind === 'bingo' ? 7000 : 3500);
+    stopFireworks?.();
+    stopFireworks = fireworks(kind === 'bingo' ? 7000 : 3500);
     const quien = puntoCarton(verifyN);
+    clearTimeout(lineActorTimer);
+    clearTimeout(lineCelebrationTimer);
     if (conPresentador) {
-      if (kind === 'line') { actor.linea(quien); setTimeout(() => actor.irA(0), 4500); } else actor.bingo(quien);
+      if (kind === 'line') { actor.linea(quien); lineActorTimer = setTimeout(() => actor.irA(0), 4500); } else actor.bingo(quien);
     }
     presentar(kind === 'line' ? 'linea' : 'bingo', { nombre: nombreDe(verifyN) }, 3, { nombre: quien });
     cantoAbierto = null;
     verifyOpen = false;
-    if (kind === 'bingo') { celebration = null; clearTimer(); mediaEl?.pause(); paused = false; phase = 'finished'; }
-    else setTimeout(() => { celebration = null; if (!wasPausedBeforeVerify && paused) togglePause(); }, 4000);
+    if (kind === 'bingo') { celebration = null; clearTimer(); clearInterval(vigia); mediaEl?.pause(); paused = false; phase = 'finished'; }
+    else {
+      lineCelebrationTimer = setTimeout(() => {
+        celebration = null;
+        if (!verifyOpen && !wasPausedBeforeVerify && paused) togglePause();
+      }, 4000);
+    }
   }
 
   // ---------- teclado y controles ----------
   function onKey(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement) { if (e.key === 'Escape') closeVerify(); return; }
+    if (verifyOpen) {
+      if (e.key === 'Escape' || e.key.toLowerCase() === 'v') closeVerify();
+      return;
+    }
     if (e.key === ' ') { e.preventDefault(); togglePause(); }
     else if (e.key === 'ArrowRight') skip();
     else if (e.key.toLowerCase() === 'r') replay();
-    else if (e.key.toLowerCase() === 'v') (verifyOpen ? closeVerify() : openVerify());
+    else if (e.key.toLowerCase() === 'v') openVerify();
     else if (e.key.toLowerCase() === 'f') fullscreen();
-    else if (e.key === 'Escape' && verifyOpen) closeVerify();
   }
   function fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen();
@@ -593,9 +668,39 @@
 
   // Nuevos jugadores y tótems cambiados aparecen en la fila sin recargar.
   const filaTimer = setInterval(() => { if (phase !== 'loading' && phase !== 'error') refreshCards(); }, GRADA_REFRESH_MS);
+  const warmVoices = () => { vocesEs(); };
 
-  onMount(() => { init(); poke(); });
-  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); clearInterval(vigia); clearTimeout(frasePremio); live?.close(); escena.destruir(); });
+  onMount(() => {
+    init();
+    poke();
+    document.addEventListener('visibilitychange', onVisibility);
+    if (typeof speechSynthesis !== 'undefined') {
+      warmVoices();
+      speechSynthesis.addEventListener?.('voiceschanged', warmVoices);
+    }
+  });
+  onDestroy(() => {
+    clearTimer();
+    clearTimeout(hideControlsTimer);
+    clearInterval(filaTimer);
+    clearInterval(vigia);
+    clearTimeout(frasePremio);
+    clearTimeout(inicioTimer);
+    clearTimeout(aUnaTimer);
+    clearTimeout(sequiaTimer);
+    clearTimeout(lineCelebrationTimer);
+    clearTimeout(lineActorTimer);
+    stopFireworks?.();
+    wakeLockWanted = false;
+    wakeLock?.release?.().catch(() => {});
+    document.removeEventListener('visibilitychange', onVisibility);
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.removeEventListener?.('voiceschanged', warmVoices);
+    precarga?.pause();
+    precarga = null;
+    releaseLoadedItems(loaded);
+    live?.close();
+    escena.destruir();
+  });
 </script>
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
@@ -679,7 +784,7 @@
       <div class="media">
         {#if isAV && current.item.kind === 'video'}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video bind:this={mediaEl} src={current.mediaUrl} playsinline preload="auto" ontimeupdate={onMediaTime} onended={reveal}></video>
+          <video bind:this={mediaEl} src={current.mediaUrl} playsinline preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></video>
         {:else if isAV}
           {#if current.mediaUrl || cancionUrl}
             <audio bind:this={mediaEl} src={current.mediaUrl ?? cancionUrl} preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></audio>
@@ -689,11 +794,12 @@
           <p class="question">🎵 ¿Qué suena?</p>
         {:else if current.item.kind === 'text'}
           <blockquote class="quote">“{current.item.text_content}”</blockquote>
-        {:else if current.mediaUrl || current.thumbUrl}
-          <img class="kenburns" src={current.item.kind === 'image' ? current.mediaUrl : current.thumbUrl} alt="" />
+        {:else if previewImg}
+          <img class="kenburns" src={previewImg} alt="" />
           {#if !current.playable}<p class="warn floating">No se puede reproducir este {current.item.kind === 'video' ? 'vídeo' : 'audio'} aquí.</p>{/if}
         {:else}
           <p class="question">🎬 (sin vista previa)</p>
+          {#if !current.playable}<p class="warn floating">No se puede reproducir este {current.item.kind === 'video' ? 'vídeo' : 'audio'} aquí.</p>{/if}
         {/if}
         <div class="progress"><div style="width:{tProgress * 100}%"></div></div>
         <div class="corner"><Ball number={currentBall} size={110} /></div>
@@ -718,6 +824,7 @@
           {/if}
           {#if current.item.uploader_name}<p class="hint">Subido por {current.item.uploader_name}</p>{/if}
           {#if sinSonido}<p class="hint">No se ha podido reproducir la canción.</p>{/if}
+          {#if mediaErrNote}<p class="hint">{mediaErrNote}</p>{/if}
           {#if current.item.deezer_id != null}<LogoDeezer alto={26} />{/if}
         {:else}
           <div class="pop"><Ball number={currentBall} size={300} /></div>
@@ -807,7 +914,8 @@
 </div>
 
 {#if verifyOpen}
-  <div class="modal" role="dialog" aria-modal="true" aria-label="Comprobar cartón">
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="Comprobar cartón" onclick={(e) => { if (e.target === e.currentTarget) closeVerify(); }}>
     <div class="card-panel box">
       <div class="row"><h2 class="grow">Comprobar cartón · {playingFor}</h2><button class="secondary small" onclick={closeVerify}>✕</button></div>
       <div class="row">
@@ -838,7 +946,7 @@
 {/if}
 
 <style>
-  .bombo { display: grid; grid-template-columns: 1fr clamp(200px, 15vw, 290px); height: 100vh; overflow: hidden; }
+  .bombo { display: grid; grid-template-columns: 1fr clamp(200px, 15vw, 290px); height: 100vh; height: 100dvh; overflow: hidden; }
   .stage { position: relative; display: grid; place-items: center; overflow: hidden; }
   /* Por encima de las reacciones, que suben por detrás del texto */
   .center { position: relative; z-index: 1; display: grid; justify-items: center; gap: 1rem; text-align: center; padding: 2rem 2rem calc(var(--fila-h) + 1rem); }
@@ -895,7 +1003,11 @@
     width: 34px; border-radius: 8px; background: linear-gradient(0deg, var(--pink), var(--gold));
     animation: eq .9s ease-in-out infinite alternate; animation-delay: calc(var(--i) * -.13s); height: 20%;
   }
-  .paused .eq span { animation-play-state: paused; }
+  .paused .eq span,
+  .paused .kenburns,
+  .paused .count,
+  .paused :global(.salida),
+  .paused :global(.salida *) { animation-play-state: paused; }
   @keyframes eq { to { height: 100%; } }
   .floating { position: absolute; bottom: 2rem; }
 
