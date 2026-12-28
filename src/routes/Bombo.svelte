@@ -95,6 +95,10 @@
   let desdeDentro = $state(false);
   /** Un vídeo no se mueve hasta que la escena termina de abrirse: mientras, crece su miniatura. */
   let abriendo = $state(false);
+  /** La miniatura sobre el vídeo se retira en cuanto el primer fotograma empieza a reproducirse. */
+  let tapaVisible = $state(false);
+  /** Referencia viva a la imagen en decodificación durante `asomar` para que el GC no la aborte. */
+  let preloadImg: HTMLImageElement | null = null;
   /** Ancho que le queda al bocadillo del presentador sin tapar el título revelado (px). */
   let globoMax = $state<number | null>(null);
   let revealBallOrigin = $state<BallAnchor | null>(null);
@@ -448,7 +452,12 @@
     asoma = true;
     if (conPresentador) actor.mirar(actor.puntos.bola ?? null, DURACION.asomar);
     // La foto grande, ya decodificada cuando le toque crecer desde la miniatura.
-    if (current.item.kind === 'image' && current.mediaUrl) { const i = new Image(); i.src = current.mediaUrl; i.decode?.().catch(() => {}); }
+    if (current.item.kind === 'image' && current.mediaUrl) {
+      const i = new Image();
+      i.src = current.mediaUrl;
+      preloadImg = i;
+      i.decode?.().catch(() => {});
+    }
     startTimer(DURACION.asomar, afterExtract);
   }
   function afterExtract() {
@@ -496,7 +505,10 @@
       ? computeNacimiento(origin, { width: stageEl.clientWidth, height: stageEl.clientHeight }, { width: vista.naturalWidth, height: vista.naturalHeight })
       : null;
     desdeDentro = asoma;
-    abriendo = false;
+    const abrirVideo = isAV && playKind === 'visual' && !!li.thumbUrl && !reducedMotion;
+    abriendo = abrirVideo;
+    tapaVisible = abrirVideo;
+    preloadImg = null;
     viniloOrigen = asoma && origin && playKind === 'audio' ? { ...origin, size: origin.size * VENTANA } : null;
     portalOrigin = origin
       ? { ox: origin.ox, oy: origin.oy, r0: Math.round(origin.size * (asoma ? VENTANA / 2 : 0.34)) }
@@ -522,10 +534,17 @@
         cancionUrl = url;
       }
       await tick();
-      if (playKind === 'visual' && !reducedMotion) {
-        abriendo = true;
+      if (abrirVideo) {
         const el = mediaEl;
-        if (el && el.readyState >= 1) el.currentTime = clipBounds(li.item, el).start; // primer fotograma, listo
+        const seekStart = () => {
+          if (el && phase === 'play' && mediaEl === el && current === li) {
+            el.currentTime = clipBounds(li.item, el).start;
+          }
+        };
+        if (el) {
+          if (el.readyState >= 1) seekStart();
+          else el.addEventListener('loadedmetadata', seekStart, { once: true });
+        }
         startTimer(nace ? APERTURA.nace : APERTURA.iris, () => { abriendo = false; tProgress = 0; startMedia(); vigilar(); });
         return;
       }
@@ -616,6 +635,7 @@
     mediaEl?.pause();
     phase = 'reveal';
     abriendo = false;
+    tapaVisible = false;
     medirGlobo();
     rxBola = currentBall;
     rxCount = 0;
@@ -813,6 +833,7 @@
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.removeEventListener?.('voiceschanged', warmVoices);
     precarga?.pause();
     precarga = null;
+    preloadImg = null;
     releaseLoadedItems(loaded);
     live?.close();
     escena.destruir();
@@ -902,9 +923,10 @@
         <div class="iris-ring" aria-hidden="true"></div>
         {#if isAV && current.item.kind === 'video'}
           {#if current.thumbUrl}<img class="ambient" src={current.thumbUrl} alt="" aria-hidden="true" />{/if}
-          {#if current.thumbUrl}<img class="tapa" src={current.thumbUrl} alt="" />{/if}
+          {#if tapaVisible && current.thumbUrl}<img class="tapa" src={current.thumbUrl} alt="" />{/if}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video bind:this={mediaEl} class:espera={abriendo} src={current.mediaUrl} playsinline preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></video>
+          <video bind:this={mediaEl} class:espera={abriendo} src={current.mediaUrl} playsinline preload="auto"
+            onplaying={() => (tapaVisible = false)} ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></video>
         {:else if isAV}
           {#if current.mediaUrl || cancionUrl}
             <audio bind:this={mediaEl} src={current.mediaUrl ?? cancionUrl} preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></audio>
@@ -930,17 +952,17 @@
             <blockquote class="quote">“{current.item.text_content}”</blockquote>
           </div>
         {:else if previewImg}
-          <img class="ambient" src={previewImg} alt="" aria-hidden="true" />
+          <img class="ambient" src={current.thumbUrl ?? previewImg} alt="" aria-hidden="true" />
           <img class="kenburns" src={previewImg} alt="" />
           {#if !current.playable}<p class="warn floating">No se puede reproducir este {current.item.kind === 'video' ? 'vídeo' : 'audio'} aquí.</p>{/if}
         {:else}
           <p class="question">🎬 (sin vista previa)</p>
           {#if !current.playable}<p class="warn floating">No se puede reproducir este {current.item.kind === 'video' ? 'vídeo' : 'audio'} aquí.</p>{/if}
         {/if}
-        <div class="progress"><div style="width:{abriendo ? 0 : tProgress * 100}%"></div></div>
-        <span class="ask">¿Sabes qué es?</span>
       </div>
-      <!-- Fuera de la escena: el círculo que se abre no la recorta mientras vuela a su esquina -->
+      <!-- Fuera del clip-path animado: evita readback de backdrop-filter y no recorta la bola al volar -->
+      <div class="progress"><div style="width:{abriendo ? 0 : tProgress * 100}%"></div></div>
+      <span class="ask">¿Sabes qué es?</span>
       <div class="corner" style:--flip-o={desdeDentro ? 0 : null} use:flipFrom={playBallOrigin}><Ball number={currentBall} size={110} /></div>
       {/key}
     {:else if (phase === 'reveal' || phase === 'finished') && currentBall != null && !(phase === 'finished' && g?.bingoWinners.length)}
@@ -1175,6 +1197,7 @@
 
   .media {
     position: absolute; inset: 0; display: grid; place-items: center; background: #05020d; overflow: hidden;
+    contain: layout paint; will-change: clip-path;
     animation: portal-iris .54s var(--ease-out) both;
   }
   @keyframes portal-iris {
@@ -1190,35 +1213,40 @@
     62% { clip-path: circle(var(--r1) at 50% 50%); animation-timing-function: ease-in; }
     100% { clip-path: circle(150% at 50% 50%); }
   }
-  .media.nace .kenburns { animation: kb 14s ease-out both, crece .9s both; }
-  .media.nace .tapa { animation: crece .9s both; }
+  /* Sin salto inicial: `crece` termina en scale 1 al 62 % (0,56 s) y `kb-nace` toma el relevo desde scale(1). */
+  .media.nace .kenburns { will-change: transform; animation: crece .9s both, kb-nace 14s .56s ease-out both; }
+  .media.nace .tapa { will-change: transform; animation: crece .9s both; }
+  .media.nace .ambient { animation: ambient-in .9s both; }
+  @keyframes ambient-in { 0%, 52% { opacity: 0; } 100% { opacity: 1; } }
   @keyframes crece {
     0% { translate: var(--nx) var(--ny); scale: var(--ns); animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
     62%, 100% { translate: 0 0; scale: 1; }
   }
+  @keyframes kb-nace { from { transform: scale(1); } to { transform: scale(1.1); } }
   .media.nace .iris-ring { animation: aro-nace .9s both; }
   @keyframes aro-nace {
     0% { transform: scale(.9); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
-    62% { transform: translate(calc(var(--nx) * -1), calc(var(--ny) * -1)) scale(calc(.9 / var(--ns))); opacity: .85; animation-timing-function: ease-in; }
-    100% { transform: translate(calc(var(--nx) * -1), calc(var(--ny) * -1)) scale(calc(1.9 / var(--ns))); opacity: 0; }
+    62% { transform: translate(calc(var(--nx) * -1), calc(var(--ny) * -1)) scale(calc(.9 / var(--ns))); opacity: .8; animation-timing-function: ease-in; }
+    100% { transform: translate(calc(var(--nx) * -1), calc(var(--ny) * -1)) scale(calc(1.35 / var(--ns))); opacity: 0; }
   }
   .iris-ring {
     position: absolute; left: var(--ox, 50%); top: var(--oy, 44%);
     width: calc(var(--r0, 84px) * 2.2); height: calc(var(--r0, 84px) * 2.2);
     margin: calc(var(--r0, 84px) * -1.1) 0 0 calc(var(--r0, 84px) * -1.1);
-    border-radius: 50%; pointer-events: none; z-index: 4;
-    border: 3px solid rgba(255, 229, 153, .9);
-    box-shadow: 0 0 36px rgba(247, 201, 72, .75), inset 0 0 24px rgba(247, 201, 72, .4);
+    border-radius: 50%; pointer-events: none; z-index: 4; will-change: transform, opacity;
+    border: 2.5px solid rgba(255, 229, 153, .88);
+    background: radial-gradient(circle, transparent 62%, rgba(247, 201, 72, .24) 88%, transparent 100%);
     animation: iris-burst .56s var(--ease-out) both;
   }
   @keyframes iris-burst {
     0% { transform: scale(.85); opacity: 1; }
     55% { opacity: .75; }
-    100% { transform: scale(9.5); opacity: 0; }
+    100% { transform: scale(6.5); opacity: 0; }
   }
   .ambient {
     position: absolute; inset: -10%; width: 120%; height: 120%; object-fit: cover;
-    filter: blur(44px) saturate(1.45) brightness(.38); pointer-events: none; z-index: 0;
+    filter: blur(28px) saturate(1.4) brightness(.38); transform: translateZ(0);
+    pointer-events: none; z-index: 0;
   }
   .media video, .media img:not(.ambient) { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
   /* El vídeo aparece ya quieto en su sitio, encima de su miniatura */
@@ -1330,6 +1358,7 @@
   .paused :global(.flipping),
   .paused .kenburns,
   .paused .tapa,
+  .paused .ambient,
   .paused .count,
   .paused :global(.salida),
   .paused :global(.salida *) { animation-play-state: paused; }
@@ -1479,7 +1508,7 @@
   @keyframes foco { from { opacity: .55; } to { opacity: 1; } }
   @keyframes latido { 50% { transform: scale(1.07); } }
   @media (prefers-reduced-motion: reduce) {
-    .foco, .auna, .vinyl, .vinyl-wrap, .stage::before, .reveal, .frame-in, .quote-stage, .quote-stage::after, .media .tapa, :global(.flipping) { animation: none; }
+    .foco, .auna, .vinyl, .vinyl-wrap, .stage::before, .reveal, .frame-in, .quote-stage, .quote-stage::after, .media .tapa, .media .ambient, :global(.flipping) { animation: none; }
     .iris-ring { display: none; }
     .media { animation: reveal-in .18s ease-out both; }
     .fila, .sitio { transition: none; }

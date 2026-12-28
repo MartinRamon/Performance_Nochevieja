@@ -84,17 +84,19 @@
 
 <style>
   .salida { position: relative; width: var(--s); height: var(--s); }
-  .bola { position: relative; width: var(--s); height: var(--s); }
+  .bola { position: relative; width: var(--s); height: var(--s); perspective: 1100px; }
   /* Gira sobre sí misma y enseña lo que lleva dentro */
   .giro { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; }
-  .girada { transform: perspective(1100px) rotateY(180deg); animation: gira .62s cubic-bezier(.45, .05, .25, 1) both; }
+  .girada { will-change: transform; transform: rotateY(180deg); animation: gira .62s cubic-bezier(.45, .05, .25, 1) both; }
   @keyframes gira {
-    from { transform: perspective(1100px) rotateY(0); }
-    50% { transform: perspective(1100px) rotateY(90deg) scale(1.12); }
-    to { transform: perspective(1100px) rotateY(180deg); }
+    from { transform: rotateY(0); }
+    50% { transform: rotateY(90deg) scale(1.12); }
+    to { transform: rotateY(180deg); }
   }
   .cara { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
   .dorso { transform: rotateY(180deg); }
+  /* No gastar ciclos girando el vinilo mientras la cara trasera está oculta */
+  .giro:not(.girada) .dorso :global(.vinilo) { animation-play-state: paused; }
   .sobre, .escena { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 
   /* --- entradas desde la boca del tubo --- */
