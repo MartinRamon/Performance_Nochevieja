@@ -54,12 +54,26 @@ async function decodeImage(src: Blob): Promise<ImageBitmap | HTMLImageElement> {
   }
 }
 
+function releaseCanvas(canvas: HTMLCanvasElement) {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function closeBitmap(bmp: ImageBitmap | HTMLImageElement | null) {
+  if (bmp && 'close' in bmp && typeof bmp.close === 'function') bmp.close();
+}
+
 function drawScaled(source: CanvasImageSource, w: number, h: number, maxSide: number): HTMLCanvasElement {
   const scale = Math.min(1, maxSide / Math.max(w, h));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
-  canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    releaseCanvas(canvas);
+    throw new Error('El navegador se ha quedado sin memoria de imagen. Prueba con menos fotos a la vez.');
+  }
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
 }
 
@@ -68,21 +82,64 @@ function toBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('No se pudo codificar la imagen'))), 'image/jpeg', quality));
 }
 
-/** Redimensiona la imagen (máx. 1920 px) y genera miniatura (480 px), ambas JPEG.
- * Los GIF se conservan tal cual para mantener la animación. */
-export async function processImage(file: File): Promise<{ main: Blob; mainMime: string; mainExt: string; thumb: Blob }> {
-  let bmp: ImageBitmap | HTMLImageElement;
+/** Genera una miniatura ligera (`blob:` URL) para tiras de vista previa sin decodificar la foto completa en RAM. */
+export async function createSmallPreview(file: File, maxSide = 160): Promise<string | null> {
+  let bmp: ImageBitmap | HTMLImageElement | null = null;
+  let canvas: HTMLCanvasElement | null = null;
   try {
     bmp = await decodeImage(file);
+    const w = 'naturalWidth' in bmp ? bmp.naturalWidth : bmp.width;
+    const h = 'naturalHeight' in bmp ? bmp.naturalHeight : bmp.height;
+    canvas = drawScaled(bmp, w, h, maxSide);
+    closeBitmap(bmp);
+    bmp = null;
+    const blob = await toBlob(canvas, 0.72);
+    return URL.createObjectURL(blob);
   } catch {
-    throw new Error('Este navegador no puede leer la imagen (¿formato HEIC?). Prueba a exportarla como JPG.');
+    return null;
+  } finally {
+    closeBitmap(bmp);
+    if (canvas) releaseCanvas(canvas);
   }
-  const w = 'naturalWidth' in bmp ? bmp.naturalWidth : bmp.width;
-  const h = 'naturalHeight' in bmp ? bmp.naturalHeight : bmp.height;
-  const thumb = await toBlob(drawScaled(bmp, w, h, THUMB_SIDE), 0.8);
-  if (file.type === 'image/gif') return { main: file, mainMime: 'image/gif', mainExt: 'gif', thumb };
-  const main = await toBlob(drawScaled(bmp, w, h, IMAGE_MAX_SIDE), 0.85);
-  return { main, mainMime: 'image/jpeg', mainExt: 'jpg', thumb };
+}
+
+/** Redimensiona la imagen (máx. 1920 px) y genera miniatura (480 px), ambas JPEG.
+ * Libera el `ImageBitmap` y los `<canvas>` al instante para soportar lotes grandes en móvil.
+ * Los GIF se conservan tal cual para mantener la animación. */
+export async function processImage(file: File): Promise<{ main: Blob; mainMime: string; mainExt: string; thumb: Blob }> {
+  let bmp: ImageBitmap | HTMLImageElement | null = null;
+  let mainCanvas: HTMLCanvasElement | null = null;
+  let thumbCanvas: HTMLCanvasElement | null = null;
+  try {
+    try {
+      bmp = await decodeImage(file);
+    } catch {
+      throw new Error('Este navegador no puede leer la imagen (¿formato HEIC?). Prueba a exportarla como JPG.');
+    }
+    const w = 'naturalWidth' in bmp ? bmp.naturalWidth : bmp.width;
+    const h = 'naturalHeight' in bmp ? bmp.naturalHeight : bmp.height;
+    if (file.type === 'image/gif') {
+      thumbCanvas = drawScaled(bmp, w, h, THUMB_SIDE);
+      closeBitmap(bmp);
+      bmp = null;
+      const thumb = await toBlob(thumbCanvas, 0.8);
+      return { main: file, mainMime: 'image/gif', mainExt: 'gif', thumb };
+    }
+    // Primero escalar a main (≤1920 px), liberar el bitmap completo de cámara y sacar la miniatura desde mainCanvas.
+    mainCanvas = drawScaled(bmp, w, h, IMAGE_MAX_SIDE);
+    closeBitmap(bmp);
+    bmp = null;
+    thumbCanvas = drawScaled(mainCanvas, mainCanvas.width, mainCanvas.height, THUMB_SIDE);
+    const thumb = await toBlob(thumbCanvas, 0.8);
+    releaseCanvas(thumbCanvas);
+    thumbCanvas = null;
+    const main = await toBlob(mainCanvas, 0.85);
+    return { main, mainMime: 'image/jpeg', mainExt: 'jpg', thumb };
+  } finally {
+    closeBitmap(bmp);
+    if (thumbCanvas) releaseCanvas(thumbCanvas);
+    if (mainCanvas) releaseCanvas(mainCanvas);
+  }
 }
 
 function waitEvent(el: HTMLMediaElement, ok: string, timeoutMs = 15000): Promise<void> {
@@ -136,10 +193,14 @@ export async function videoThumbnail(url: string, at: number): Promise<Blob> {
   const seek = waitEvent(v, 'seeked');
   v.currentTime = Math.min(Math.max(0, at), Math.max(0, v.duration - 0.1));
   await seek;
-  const blob = await toBlob(drawScaled(v, v.videoWidth, v.videoHeight, THUMB_SIDE), 0.8);
-  v.removeAttribute('src');
-  v.load();
-  return blob;
+  const canvas = drawScaled(v, v.videoWidth, v.videoHeight, THUMB_SIDE);
+  try {
+    return await toBlob(canvas, 0.8);
+  } finally {
+    releaseCanvas(canvas);
+    v.removeAttribute('src');
+    v.load();
+  }
 }
 
 /** Comprueba que el fichero se puede reproducir en ESTE navegador (pantalla anfitrión). */

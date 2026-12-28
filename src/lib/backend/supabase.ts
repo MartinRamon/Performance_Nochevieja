@@ -3,11 +3,17 @@ import type { LiveLink, LiveStatus } from '../live';
 import { randomCode } from '../rng';
 import { DEFAULT_SETTINGS, type BingoEvent, type CardRow, type ClaimedCard, type EventPatch, type Item, type ItemPatch, type NewItem, type PublicEvent, type UploadContext } from '../types';
 import { BackendError, type Backend } from './types';
+import { withRetry } from './retry';
 
 const BUCKET = 'media';
 
-function fail(error: { message: string } | null): void {
-  if (error) throw new BackendError(error.message);
+function fail(error: { message: string; status?: number; statusCode?: string | number } | null): void {
+  if (error) {
+    const err = new BackendError(error.message) as BackendError & { status?: number };
+    const code = typeof error.status === 'number' ? error.status : Number(error.statusCode);
+    if (Number.isFinite(code)) err.status = code;
+    throw err;
+  }
 }
 
 function normalizeEvent(row: any): BingoEvent {
@@ -19,13 +25,17 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   });
 
+  let sessionPromise: Promise<string> | null = null;
   async function ensureSession(): Promise<string> {
     const { data } = await sb.auth.getSession();
     if (data.session) return data.session.user.id;
-    // Requiere "Allow anonymous sign-ins" activado en Supabase > Authentication.
-    const res = await sb.auth.signInAnonymously();
-    fail(res.error);
-    return res.data.user!.id;
+    if (!sessionPromise) {
+      // Requiere "Allow anonymous sign-ins" activado en Supabase > Authentication.
+      sessionPromise = sb.auth.signInAnonymously()
+        .then((res) => { fail(res.error); return res.data.user!.id; })
+        .finally(() => { sessionPromise = null; });
+    }
+    return sessionPromise;
   }
 
   return {
@@ -129,14 +139,18 @@ export function createSupabaseBackend(url: string, key: string): Backend {
     },
     async uploadMedia(blob, ext, contentType) {
       const uid = await ensureSession();
-      const path = `${uid}/${crypto.randomUUID()}.${ext}`;
-      const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType, upsert: false });
-      fail(error);
-      return path;
+      return withRetry(async () => {
+        const path = `${uid}/${crypto.randomUUID()}.${ext}`;
+        const { error } = await sb.storage.from(BUCKET).upload(path, blob, { contentType, upsert: false });
+        fail(error);
+        return path;
+      });
     },
     async submitItem(slug, code, item: NewItem) {
       await ensureSession();
-      fail((await sb.rpc('submit_item', { p_slug: slug, p_code: code, p_item: item })).error);
+      await withRetry(async () => {
+        fail((await sb.rpc('submit_item', { p_slug: slug, p_code: code, p_item: item })).error);
+      });
     },
     async claimCard(slug, playerName, totem = null) {
       const { data, error } = await sb.rpc('claim_card', { p_slug: slug, p_name: playerName, p_totem: totem });

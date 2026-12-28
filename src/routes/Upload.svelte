@@ -1,7 +1,7 @@
 <script lang="ts">
   import { backend, BackendError, MAX_FILE_BYTES } from '../lib/backend';
   import { MAX_BATCH_FILES, fillEmptyTitles, partitionBatchFiles } from '../lib/batch';
-  import { ACCEPT, formatBytes, formatSeconds, normalizeMime, probeDuration, processImage, videoThumbnail } from '../lib/media';
+  import { ACCEPT, createSmallPreview, formatBytes, formatSeconds, normalizeMime, probeDuration, processImage, videoThumbnail } from '../lib/media';
   import type { ItemKind, NewItem, UploadContext } from '../lib/types';
   import { burst } from '../lib/fx';
   import { tituloBola } from '../lib/deezer';
@@ -30,6 +30,8 @@
     file: File;
     kind: ItemKind;
     previewUrl: string;
+    /** Miniatura ligera (≤160 px) para la tira del lote sin mantener fotos de 12 MP en RAM. */
+    stripUrl: string | null;
     duration: number;
     playableHere: boolean;
     clipStart: number;
@@ -105,8 +107,13 @@
     mode = next;
   }
 
+  function revokeEntry(item: BatchItem) {
+    URL.revokeObjectURL(item.previewUrl);
+    if (item.stripUrl) URL.revokeObjectURL(item.stripUrl);
+  }
+
   function clearQueue() {
-    for (const item of queue) URL.revokeObjectURL(item.previewUrl);
+    for (const item of queue) revokeEntry(item);
     queue = [];
     activeIdx = 0;
     playPos = 0;
@@ -117,7 +124,7 @@
   function removeAt(idx: number) {
     if (busy || idx < 0 || idx >= queue.length) return;
     const [removed] = queue.splice(idx, 1);
-    if (removed) URL.revokeObjectURL(removed.previewUrl);
+    if (removed) revokeEntry(removed);
     if (activeIdx >= queue.length) activeIdx = Math.max(0, queue.length - 1);
     playPos = queue[activeIdx]?.clipStart ?? 0;
     playing = false;
@@ -153,6 +160,7 @@
       file,
       kind,
       previewUrl: URL.createObjectURL(file),
+      stripUrl: null,
       duration: 0,
       playableHere: true,
       clipStart: 0,
@@ -164,10 +172,18 @@
     if (!hadItems) { activeIdx = 0; playPos = 0; }
     else if (added.length === 1) { activeIdx = queue.length - 1; playPos = 0; }
 
-    // Analizar duración de vídeos y audios de forma secuencial para no saturar el decodificador del móvil.
+    // Procesar miniaturas ligeras (imágenes) y duraciones (vídeo/audio) de una en una para cuidar la RAM móvil.
     for (const entry of added) {
-      if (entry.kind !== 'video' && entry.kind !== 'audio') continue;
       if (!alive || !queue.some((q) => q.id === entry.id)) continue;
+      if (entry.kind === 'image') {
+        const small = await createSmallPreview(entry.file);
+        if (!alive) { if (small) URL.revokeObjectURL(small); return; }
+        const live = queue.find((q) => q.id === entry.id);
+        if (!live) { if (small) URL.revokeObjectURL(small); continue; }
+        if (small) live.stripUrl = small;
+        continue;
+      }
+      if (entry.kind !== 'video' && entry.kind !== 'audio') continue;
       try {
         const d = await probeDuration(entry.previewUrl, entry.kind);
         if (!alive) return;
@@ -354,11 +370,13 @@
           writeStorage(sentKey, JSON.stringify(sent));
           const pos = queue.findIndex((x) => x.id === entry.id);
           if (pos >= 0) {
-            URL.revokeObjectURL(queue[pos].previewUrl);
+            revokeEntry(queue[pos]);
             queue.splice(pos, 1);
           }
           done++;
           if (batchProgress) batchProgress = { done, total };
+          // Pausa mínima entre ficheros del lote para dejar respirar al GC y la red móvil.
+          if (total > 1 && done < total) await new Promise((r) => setTimeout(r, 60));
         } catch (err) {
           failed++;
           lastErr = err instanceof BackendError || err instanceof Error ? err.message : String(err);
@@ -482,7 +500,11 @@
                   <div class="sthumb" class:active={i === safeIdx} class:err={item.state === 'error'}>
                     <button type="button" class="spick" onclick={() => selectIdx(i)} aria-selected={i === safeIdx} role="option">
                       {#if item.kind === 'image'}
-                        <img src={item.previewUrl} alt="" />
+                        {#if item.stripUrl}
+                          <img src={item.stripUrl} alt="" decoding="async" />
+                        {:else}
+                          <span class="sico" aria-hidden="true">🖼️</span>
+                        {/if}
                       {:else}
                         <span class="sico" aria-hidden="true">{kindLabel[item.kind]}</span>
                       {/if}
