@@ -15,8 +15,9 @@
   const cards = $derived.by((): Card[] => {
     if (!ev?.card_seed || !ev.num_cards) return [];
     const all = generateCards(ev.num_cards, ev.card_seed);
-    const end = to > 0 ? Math.min(to, all.length) : all.length;
-    return all.slice(Math.max(1, from) - 1, end);
+    const start = Number.isFinite(from) && from >= 1 ? Math.floor(from) : 1;
+    const end = Number.isFinite(to) && to > 0 ? Math.min(Math.floor(to), all.length) : all.length;
+    return all.slice(start - 1, end);
   });
 </script>
 

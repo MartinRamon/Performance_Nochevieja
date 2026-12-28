@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { backend } from '../lib/backend';
   import { COLS, ROWS, generateCards, type Card } from '../lib/cards';
   import { burst } from '../lib/fx';
@@ -12,15 +12,28 @@
 
   let { slug, fixedNumber }: { slug: string; fixedNumber: number | null } = $props();
 
+  function readStorage(key: string): string | null {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function writeStorage(key: string, val: string) {
+    try { localStorage.setItem(key, val); } catch { /* cuota llena o modo privado */ }
+  }
+  function readJson<T>(key: string): T | null {
+    const raw = readStorage(key);
+    if (!raw) return null;
+    try { return JSON.parse(raw) as T; } catch { return null; }
+  }
+
   let ev = $state<PublicEvent | null>(null);
   let error = $state('');
   let number = $state<number | null>(null);
-  let name = $state(localStorage.getItem('bingo:player') ?? '');
+  let name = $state(readStorage('bingo:player') ?? '');
   let busy = $state(false);
   const emptyMarks = () => Array.from({ length: ROWS }, () => Array(COLS).fill(false) as boolean[]);
   let marks = $state<boolean[][]>(emptyMarks());
   let shout = $state<string | null>(null);
   let shoutSent = $state<'sending' | 'sent' | 'failed' | null>(null);
+  let shoutAt = 0;
   // Tiempo real (opcional: sin él se sigue marcando a mano)
   let live = $state.raw<LivePlayer | null>(null);
   let liveStatus = $state<LiveStatus>('connecting');
@@ -39,11 +52,13 @@
   const reaccionar = $derived(liveStatus === 'online' && liveState?.phase === 'playing' && liveState.rx != null);
   let ecos = $state<{ id: number; i: number; dx: number }[]>([]);
   let ecoSeq = 0;
+  const ecoTimers = new Set<ReturnType<typeof setTimeout>>();
+  let wakeLock: { release?: () => Promise<void> } | null = null;
 
   const mineKey = $derived(`bingo:mycard:${slug}`);
   const marksKey = $derived(ev?.card_seed && number ? `bingo:marks:${slug}:${ev.card_seed}:${number}` : '');
   const card = $derived.by((): Card | null => {
-    if (!ev?.card_seed || !number || number > ev.num_cards) return null;
+    if (!ev?.card_seed || !number || !Number.isInteger(number) || number < 1 || number > ev.num_cards) return null;
     return generateCards(number, ev.card_seed)[number - 1] ?? null;
   });
   // Filas completas según lo que ha marcado el propio jugador (orientativo).
@@ -56,14 +71,17 @@
     try {
       ev = await backend.getPublicEvent(slug);
       if (!ev.frozen) return;
-      if (fixedNumber) {
-        if (fixedNumber < 1 || fixedNumber > ev.num_cards) { error = `El cartón nº ${fixedNumber} no existe.`; return; }
+      if (fixedNumber != null) {
+        if (!Number.isInteger(fixedNumber) || fixedNumber < 1 || fixedNumber > ev.num_cards) {
+          error = Number.isFinite(fixedNumber) ? `El cartón nº ${fixedNumber} no existe.` : 'El número de cartón no es válido.';
+          return;
+        }
         number = fixedNumber;
       }
-      const mine = JSON.parse(localStorage.getItem(mineKey) ?? 'null');
-      if (mine && mine.seed === ev.card_seed && (!fixedNumber || fixedNumber === mine.number)) {
-        number = mine.number;
-        totem = totemDef(mine.totem) ? mine.totem : null;
+      const mine = readJson<{ number?: number; seed?: string; token?: string; totem?: string }>(mineKey);
+      if (mine && mine.seed === ev.card_seed && Number.isInteger(mine.number) && (!fixedNumber || fixedNumber === mine.number)) {
+        number = mine.number!;
+        totem = totemDef(mine.totem) ? mine.totem! : null;
         token = typeof mine.token === 'string' ? mine.token : null;
       }
     } catch (e) {
@@ -73,18 +91,22 @@
 
   $effect(() => {
     if (!marksKey) return;
-    const saved = JSON.parse(localStorage.getItem(marksKey) ?? 'null');
+    const saved = readJson<boolean[][]>(marksKey);
     marks = Array.isArray(saved) && saved.length === ROWS && saved.every((r) => Array.isArray(r) && r.length === COLS) ? saved : emptyMarks();
+  });
+
+  $effect(() => {
+    if (liveStatus === 'online') tapHint = '';
   });
 
   async function claim(e: Event) {
     e.preventDefault();
     busy = true; error = '';
     try {
-      localStorage.setItem('bingo:player', name.trim());
+      writeStorage('bingo:player', name.trim());
       const c = await backend.claimCard(slug, name.trim(), pickTotem);
       // El token permite cambiar el tótem de este cartón más adelante.
-      localStorage.setItem(mineKey, JSON.stringify({ number: c.number, seed: ev!.card_seed, token: c.token, totem: pickTotem }));
+      writeStorage(mineKey, JSON.stringify({ number: c.number, seed: ev!.card_seed, token: c.token, totem: pickTotem }));
       number = c.number; token = c.token; totem = pickTotem;
       burst(0.7);
     } catch (err) {
@@ -96,13 +118,13 @@
 
   function toggle(r: number, c: number) {
     marks[r][c] = !marks[r][c];
-    localStorage.setItem(marksKey, JSON.stringify(marks));
+    writeStorage(marksKey, JSON.stringify(marks));
     navigator.vibrate?.(15);
   }
   function clearMarks() {
     if (!confirm('¿Borrar todas las marcas?')) return;
     marks = emptyMarks();
-    localStorage.setItem(marksKey, JSON.stringify(marks));
+    writeStorage(marksKey, JSON.stringify(marks));
   }
   const status = $derived(card && liveState ? totemStatus(card.grid, liveState.drawn, liveState.line.length > 0, {
     line: !!number && liveState.line.includes(number), bingo: !!number && liveState.bingo.includes(number),
@@ -122,7 +144,8 @@
     // Se ve al momento en el móvil; a la pantalla llega agrupada con los toques.
     const id = ++ecoSeq;
     ecos = [...ecos.slice(-11), { id, i, dx: (id * 37) % 40 - 20 }];
-    setTimeout(() => (ecos = ecos.filter((x) => x.id !== id)), 900);
+    const tm = setTimeout(() => { ecoTimers.delete(tm); ecos = ecos.filter((x) => x.id !== id); }, 900);
+    ecoTimers.add(tm);
   }
   async function saveTotem(e: Event) {
     e.preventDefault();
@@ -131,8 +154,8 @@
     try {
       await backend.setCardTotem(slug, number, token, pickTotem);
       totem = pickTotem; changing = false;
-      const mine = JSON.parse(localStorage.getItem(mineKey) ?? 'null');
-      if (mine) localStorage.setItem(mineKey, JSON.stringify({ ...mine, totem }));
+      const mine = readJson<Record<string, unknown>>(mineKey);
+      if (mine) writeStorage(mineKey, JSON.stringify({ ...mine, totem }));
     } catch (err) {
       error = (err as Error).message;
     } finally {
@@ -142,11 +165,30 @@
 
   async function doShout(kind: CantoKind) {
     shout = kind === 'linea' ? '¡LÍNEA!' : '¡BINGO!';
+    shoutAt = performance.now();
     burst(1);
     navigator.vibrate?.([80, 60, 80]);
     if (!live || !number) { shoutSent = 'failed'; return; }
+    if (live.enEnfriamiento(kind)) { shoutSent = 'sent'; return; }
     shoutSent = 'sending';
     shoutSent = (await live.canto(number, kind)) ? 'sent' : 'failed';
+  }
+  function closeShout() {
+    if (performance.now() - shoutAt < 600) return;
+    shout = null;
+  }
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return;
+    if (shout) shout = null;
+    else if (changing) changing = false;
+  }
+
+  async function acquireWakeLock() {
+    if (document.visibilityState !== 'visible') return;
+    try { wakeLock = await (navigator as any).wakeLock?.request('screen') ?? null; } catch { /* opcional */ }
+  }
+  function onVisibility() {
+    if (document.visibilityState === 'visible') acquireWakeLock();
   }
 
   $effect(() => {
@@ -160,9 +202,18 @@
 
   onMount(() => {
     load();
-    (navigator as any).wakeLock?.request('screen').catch(() => {});
+    acquireWakeLock();
+    document.addEventListener('visibilitychange', onVisibility);
+  });
+  onDestroy(() => {
+    document.removeEventListener('visibilitychange', onVisibility);
+    wakeLock?.release?.().catch(() => {});
+    for (const tm of ecoTimers) clearTimeout(tm);
+    ecoTimers.clear();
   });
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <main class="container narrow player">
   {#if error}<p class="error">{error}</p>{/if}
@@ -226,7 +277,8 @@
 </main>
 
 {#if changing}
-  <div class="modal" role="dialog" aria-modal="true" aria-label="Cambiar tótem">
+  <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
+  <div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="Cambiar tótem" onclick={(e) => { if (e.target === e.currentTarget) changing = false; }}>
     <form class="card-panel box" onsubmit={saveTotem}>
       <TotemPicker bind:value={pickTotem} label="Elige otro tótem" />
       <div class="row" style="margin-top:1rem">
@@ -238,7 +290,7 @@
 {/if}
 
 {#if shout}
-  <button class="shout" onclick={() => (shout = null)}>
+  <button class="shout" onclick={closeShout}>
     <span class="what">{shout}</span>
     <span class="num">Cartón nº {number}</span>
     <span class="hint">{shoutSent === 'sent' ? '✓ Aviso enviado a la pantalla' : shoutSent === 'sending' ? 'Avisando a la pantalla…' : 'Enséñaselo al organizador'} · toca para cerrar</span>

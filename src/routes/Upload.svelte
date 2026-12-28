@@ -5,15 +5,22 @@
   import { burst } from '../lib/fx';
   import { tituloBola } from '../lib/deezer';
   import BuscadorCanciones, { type CancionElegida } from '../components/BuscadorCanciones.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
 
   let { slug, code: initialCode }: { slug: string; code: string } = $props();
+
+  function readStorage(key: string): string | null {
+    try { return localStorage.getItem(key); } catch { return null; }
+  }
+  function writeStorage(key: string, val: string) {
+    try { localStorage.setItem(key, val); } catch { /* cuota llena o modo privado */ }
+  }
 
   let code = $state(untrack(() => initialCode));
   let ctx = $state<UploadContext | null>(null);
   let loadError = $state('');
 
-  let name = $state(localStorage.getItem('bingo:uploader') ?? '');
+  let name = $state(readStorage('bingo:uploader') ?? '');
   let mode = $state<'file' | 'song' | 'text'>('file');
   let elegida = $state.raw<CancionElegida | null>(null);
   let tituloPuesto = ''; // título propuesto al elegir canción (se cambia con ella si no se ha editado)
@@ -33,6 +40,7 @@
   let sent = $state<{ title: string; kind: string }[]>([]);
   let mediaEl = $state<HTMLMediaElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
+  let fileSeq = 0;
 
   const maxClip = $derived(ctx?.max_clip_seconds ?? 20);
   const clipLen = $derived(clipEnd - clipStart);
@@ -41,16 +49,28 @@
     loadError = '';
     try {
       ctx = await backend.getUploadContext(slug, code.trim());
-      localStorage.setItem(`bingo:code:${slug}`, code.trim());
+      writeStorage(`bingo:code:${slug}`, code.trim());
     } catch (e) {
       loadError = e instanceof Error ? e.message : String(e);
     }
   }
   onMount(() => {
-    sent = JSON.parse(localStorage.getItem(sentKey) ?? '[]');
-    if (!code) code = localStorage.getItem(`bingo:code:${slug}`) ?? '';
+    try {
+      const saved = JSON.parse(readStorage(sentKey) ?? '[]');
+      sent = Array.isArray(saved) ? saved : [];
+    } catch { sent = []; }
+    if (!code) code = readStorage(`bingo:code:${slug}`) ?? '';
     if (code) loadContext();
   });
+  onDestroy(() => { fileSeq++; resetFile(); });
+
+  function switchMode(next: 'file' | 'song' | 'text') {
+    if (mode === 'song' && next !== 'song' && tituloPuesto && title === tituloPuesto) {
+      title = '';
+      tituloPuesto = '';
+    }
+    mode = next;
+  }
 
   function resetFile() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -61,6 +81,7 @@
   async function onFile(e: Event) {
     error = '';
     const f = (e.target as HTMLInputElement).files?.[0];
+    const seq = ++fileSeq;
     resetFile();
     if (!f) return;
     const k = kindOf(f);
@@ -72,13 +93,17 @@
         return;
       }
     }
-    file = f; kind = k; previewUrl = URL.createObjectURL(f);
+    const url = URL.createObjectURL(f);
+    file = f; kind = k; previewUrl = url;
     if (k === 'video' || k === 'audio') {
       try {
-        duration = await probeDuration(previewUrl, k);
+        const d = await probeDuration(url, k);
+        if (seq !== fileSeq) return;
+        duration = d;
         clipStart = 0;
         clipEnd = Math.min(duration, maxClip);
       } catch {
+        if (seq !== fileSeq) return;
         playableHere = false;
       }
     }
@@ -98,7 +123,7 @@
   function playClip() {
     if (!mediaEl) return;
     mediaEl.currentTime = clipStart;
-    mediaEl.play();
+    mediaEl.play().catch(() => {});
   }
   function onTime() {
     if (mediaEl && playableHere && mediaEl.currentTime >= clipEnd) mediaEl.pause();
@@ -117,7 +142,7 @@
     if (mode === 'file' && !file) { error = 'Elige un fichero.'; return; }
     if (mode === 'song' && !elegida) { error = 'Elige una canción.'; return; }
     busy = true;
-    localStorage.setItem('bingo:uploader', name.trim());
+    writeStorage('bingo:uploader', name.trim());
     try {
       const item: NewItem = {
         kind: mode === 'text' ? 'text' : mode === 'song' ? 'audio' : kind!, title: title.trim(),
@@ -151,14 +176,16 @@
           item.storage_path = await backend.uploadMedia(file, ext, mime);
           item.mime = mime; item.size_bytes = file.size;
           if (playableHere && duration > 0) {
-            item.duration_s = duration; item.clip_start = round(clipStart); item.clip_end = round(clipEnd);
+            item.duration_s = duration;
+            const cs = round(clipStart), ce = round(clipEnd);
+            if (ce > cs) { item.clip_start = cs; item.clip_end = ce; }
           }
         }
       }
       status = 'Registrando…';
       await backend.submitItem(slug, code.trim(), item);
       sent = [{ title: item.title, kind: item.kind }, ...sent];
-      localStorage.setItem(sentKey, JSON.stringify(sent));
+      writeStorage(sentKey, JSON.stringify(sent));
       title = ''; text = ''; elegida = null; tituloPuesto = '';
       resetFile();
       status = '';
@@ -196,9 +223,9 @@
         <input id="name" bind:value={name} maxlength="40" />
 
         <div class="tabs" role="tablist">
-          <button type="button" class:secondary={mode !== 'file'} onclick={() => (mode = 'file')}>📎 Foto, vídeo o audio</button>
-          {#if ctx.songs}<button type="button" class:secondary={mode !== 'song'} onclick={() => (mode = 'song')}>🎵 Canción</button>{/if}
-          <button type="button" class:secondary={mode !== 'text'} onclick={() => (mode = 'text')}>💬 Texto</button>
+          <button type="button" role="tab" aria-selected={mode === 'file'} class:secondary={mode !== 'file'} onclick={() => switchMode('file')}>📎 Foto, vídeo o audio</button>
+          {#if ctx.songs}<button type="button" role="tab" aria-selected={mode === 'song'} class:secondary={mode !== 'song'} onclick={() => switchMode('song')}>🎵 Canción</button>{/if}
+          <button type="button" role="tab" aria-selected={mode === 'text'} class:secondary={mode !== 'text'} onclick={() => switchMode('text')}>💬 Texto</button>
         </div>
 
         {#if mode === 'file'}

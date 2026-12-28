@@ -41,7 +41,7 @@
 </div>
 {#if error}<p class="error">{error}</p>{/if}
 <div class="grid">
-  {#each shown as item (item.id + item.status + item.ball_number + item.title)}
+  {#each shown as item (item.id)}
     <ModItem {item} frozen={event.frozen} onChanged={reload}
       onPlayable={(id, ok) => (playable[id] = ok)} />
   {:else}
