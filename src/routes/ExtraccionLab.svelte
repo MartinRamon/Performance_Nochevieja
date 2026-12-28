@@ -1,6 +1,7 @@
 <script lang="ts">
   // Ensayo de extracciones: el bombo de aire, los estilos de entrada de la bola y las cinemáticas
   // de los números especiales, sin necesidad de jugar una partida.
+  import { onDestroy } from 'svelte';
   import BomboFisico from '../components/BomboFisico.svelte';
   import Salida from '../components/Salida.svelte';
   import { APODOS } from '../lib/presentador';
@@ -43,6 +44,7 @@
   }
   function alAzar() { if (quedan.length) sacar(quedan[Math.floor(Math.random() * quedan.length)]); }
   function llenar() { timers.forEach(clearTimeout); timers = []; quedan = [...TODAS]; fuera = null; extraer = null; ocupado = false; modo = 'reposo'; }
+  onDestroy(() => { timers.forEach(clearTimeout); timers = []; });
 </script>
 
 <div class="lab">
