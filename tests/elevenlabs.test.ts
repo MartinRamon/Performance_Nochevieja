@@ -30,8 +30,8 @@ describe('elevenlabs', () => {
   it('genera la lista de precarga con las 50 bolas y las frases fijas del guion', () => {
     const lista = frasesPrecarga();
     expect(lista.length).toBeGreaterThan(TOTAL_BALLS);
-    expect(lista.some((t) => t.includes('15') && /niña bonita/i.test(t))).toBe(true);
-    expect(lista.some((t) => t.includes('50') && /abuelo/i.test(t))).toBe(true);
+    expect(lista.some((t) => /quince/i.test(t) && /niña bonita/i.test(t))).toBe(true);
+    expect(lista.some((t) => /cincuenta/i.test(t) && /chiste cuenta/i.test(t))).toBe(true);
     expect(lista.every((t) => !t.includes('{'))).toBe(true);
   });
 

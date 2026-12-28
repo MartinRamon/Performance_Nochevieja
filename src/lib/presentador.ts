@@ -2,21 +2,77 @@
 // Solo lógica (sin DOM), para poder probarla. Ver docs/IDEAS_FRONTEND.md §3.
 
 /**
- * Apodos tradicionales (varían por región) y propios de esta fiesta (26, 27, 31, 12).
- * El grupo puede añadir los suyos: el valor está en los apodos internos.
+ * Cantos personalizados de las 50 bolas: [número tal como se canta, remate/apodo].
  */
-export const APODOS: Record<number, string> = {
-  1: 'el galán', 10: 'la rosa', 12: 'las uvas', 13: 'la mala pata', 14: 'la cerveza', 15: 'la niña bonita',
-  22: 'los dos patitos', 25: 'Navidad', 26: 'el que se va', 27: 'el que llega', 31: 'Nochevieja',
-  33: 'la edad de Cristo', 50: 'el abuelo',
+export const CANTOS: Record<number, readonly [string, string]> = {
+  1: ['El Uno', 'El namber wan.'],
+  2: ['Dos', 'En dos collons.'],
+  3: ['El Tres', 'El tres, me la minyes del revés.'],
+  4: ['Quatre', 'Chuplam el cul que tinc chocolate.'],
+  5: ['El Cinco', 'Por el culo te la hinco.'],
+  6: ['Sis', 'Iniesta!'],
+  7: ['Siete', 'El bicho!'],
+  8: ['El Ocho', 'Me chupas el chocho'],
+  9: ['Nou', "El nou, búfa'm un ou."],
+  10: ['Deu', 'Mmmessiiii'],
+  11: ['El Once', 'Me como las tetas de beyonce'],
+  12: ['Dotze', 'El número de la afició'],
+  13: ['Trece', 'Agárramela que me crece'],
+  14: ['El Catorce', 'Las que le gustan al pelao.'],
+  15: ['El Quince', 'La niña bonita'],
+  16: ['Setze', 'Empalmados que me veis.'],
+  17: ['Dèsset', 'Pim Pam!'],
+  18: ['Díhuit', 'Me comes el chocho!'],
+  19: ['El Diecinueve', 'Tu hermana me la mueve.'],
+  20: ['Vint', 'El vint, quin desfici per dins!'],
+  21: ['Vint-i-u', 'El aigua pel cul!'],
+  22: ['El Veintidós', 'Los dos patitos!'],
+  23: ['Veintitrés', 'Como Maic!'],
+  24: ['El Veinticuatro', 'Agarrámela un rato!'],
+  25: ['Veinticinco', 'La hermana del chipi que está tooo buena!'],
+  26: ['Vint-i-sis', 'Pedrosa leyenda!'],
+  27: ['Vint-i-set', 'Vint-i-set, quin bon culet!'],
+  28: ['El Veintiocho', 'Tu pito está pocho!'],
+  29: ['Vint-i-nou', "Vint-i-nou, bufa'm un ou!"],
+  30: ['Trenta', 'Trenta, qui no caga reventa!'],
+  31: ['Trenta y uno', 'Te la come el Bruno!'],
+  32: ['El Trenta-dos', 'Me folle al teu gos!'],
+  33: ['Trenta-tres', 'La edat de Cristo!'],
+  34: ['Trenta-quatre', 'Marina se folla a uno de esta edat!'],
+  35: ['Trenta-cinc', 'Bona Milf!'],
+  36: ['Trenta-sis', 'Cuántos creéis que estarán calvos a esta edad?'],
+  37: ['El Trenta y siete', 'El que lo líe que lo pete!'],
+  38: ['Trenta y ocho', 'Trenta y ocho son las pajas que me he hecho yo hoy!'],
+  39: ['Trenta-nou', "Trenta-nou, bufa'm un ou!"],
+  40: ['El Quaranta', 'Quaganta, cagant en francés!'],
+  41: ['Quaranta-u', 'Quaranta-u, me cague damunt de tu!'],
+  42: ['El cuarenta y dos', 'Esto si que es una buena milf!'],
+  43: ['Quaranta-tres', 'Chupito para todos!'],
+  44: ['Quaranta-quatre', 'El que lo tenga que haga un brindis!'],
+  45: ['Quaranta-cinc', 'Chamada grupal!'],
+  46: ['Cuarenta y seis', 'Valentino!'],
+  47: ['Quaranta-set', 'Quaranta-set, quin pet!'],
+  48: ['Quaranta-huit', 'Que son dos vascos en el cel? Chubascos'],
+  49: ['Quaranta-nou', "Quaranta-nou, bufa'm un ou!"],
+  50: ['El cincuenta', 'El que lo tenga, un chiste cuenta!'],
 };
+
+/** Remate/apodo de cada número para el rótulo bajo la bola en pantalla. */
+export const APODOS: Record<number, string> = Object.fromEntries(
+  Object.entries(CANTOS).map(([n, [, remate]]) => [Number(n), remate]),
+);
+
+/** Frase hablada completa de cada bola (con pausa expresiva para TTS / ElevenLabs). */
+export const FRASES_BOLA: Record<number, string> = Object.fromEntries(
+  Object.entries(CANTOS).map(([n, [llamada, remate]]) => [Number(n), `${llamada}… ${remate}`]),
+);
 
 export type Disparador =
   | 'inicio' | 'bola' | 'antesClip' | 'revelado' | 'canto' | 'linea' | 'bingo' | 'falsa' | 'aUna' | 'sequia'
   | 'premios' | 'premioAUna' | 'premioGafe' | 'premioPesado' | 'premioContenido' | 'premiosFin';
 
 /** Variables que puede usar una frase. Una frase que pide una variable ausente no se elige. */
-export interface Vars { n?: number; apodo?: string; quien?: string; nombre?: string; k?: number }
+export interface Vars { n?: number; apodo?: string; cantado?: string; quien?: string; nombre?: string; k?: number }
 
 export interface Frase {
   id: string;
@@ -32,6 +88,7 @@ export const FRASES: Frase[] = [
   { id: 'ini1', on: 'inicio', t: '¡Buenas noches, familia! Cartones en mano, que empezamos.', gesto: 'celebra' },
   { id: 'ini2', on: 'inicio', t: 'Bienvenidos al bingo de Nochevieja. Esto no es la tele, pero casi.', gesto: 'senala' },
 
+  { id: 'bCantado', on: 'bola', t: '{cantado}', peso: 10, gesto: 'senala' },
   { id: 'bApodo1', on: 'bola', t: '¡El {n}! {apodo}.', peso: 4, gesto: 'senala' },
   { id: 'bApodo2', on: 'bola', t: '¡{apodo}! El {n}.', peso: 2, gesto: 'senala' },
   { id: 'b1', on: 'bola', t: '¡El {n}!', peso: 3 },
@@ -80,7 +137,7 @@ export const FRASES: Frase[] = [
   { id: 'pfi1', on: 'premiosFin', t: '¡Y esto es todo, familia! Un aplauso, que me lo he ganado.', gesto: 'celebra' },
 ];
 
-const VARS = ['n', 'apodo', 'quien', 'nombre', 'k'] as const;
+const VARS = ['n', 'apodo', 'cantado', 'quien', 'nombre', 'k'] as const;
 const needs = (t: string) => VARS.filter((v) => t.includes(`{${v}}`));
 const fill = (t: string, v: Vars) => t.replace(/\{(\w+)\}/g, (_, k: keyof Vars) => String(v[k] ?? ''));
 /** Mayúscula inicial (las plantillas pueden empezar por un apodo en minúscula). */
@@ -93,8 +150,13 @@ export class Guion {
   constructor(private frases: Frase[] = FRASES, private rng: () => number = Math.random, private memoria = 2) {}
 
   elegir(on: Disparador, v: Vars = {}): { texto: string; gesto: Gesto } | null {
-    const ok = this.frases.filter((f) => f.on === on && needs(f.t).every((k) => v[k] != null && v[k] !== ''));
+    let ok = this.frases.filter((f) => f.on === on && needs(f.t).every((k) => v[k] != null && v[k] !== ''));
     if (!ok.length) return null;
+    // Si la bola trae canto propio (`cantado`), se dice siempre ese canto en lugar de frases genéricas.
+    if (v.cantado) {
+      const exactas = ok.filter((f) => f.t.includes('{cantado}'));
+      if (exactas.length) ok = exactas;
+    }
     const recent = this.recent.get(on) ?? [];
     const fresh = ok.filter((f) => !recent.includes(f.id));
     const pool = fresh.length ? fresh : ok;
@@ -106,9 +168,9 @@ export class Guion {
   }
 }
 
-/** Frase de bola con su apodo, si lo tiene. */
-export function varsBola(n: number, apodos: Record<number, string> = APODOS): Vars {
-  return { n, apodo: apodos[n] };
+/** Frase de bola con su canto personalizado (si existe) y su apodo. */
+export function varsBola(n: number, apodos: Record<number, string> = APODOS, cantados: Record<number, string> = FRASES_BOLA): Vars {
+  return { n, apodo: apodos[n], cantado: apodos === APODOS ? cantados[n] : undefined };
 }
 
 // ---------- bocas ----------
