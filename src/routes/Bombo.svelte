@@ -450,7 +450,7 @@
     g!.index++;
     persist();
     const bola = g!.order[g!.index - 1];
-    if (!sequiaDicha && g!.index === 30 && !g!.lineWinners.length) {
+    if (!sequiaDicha && g!.index === 20 && !g!.lineWinners.length) {
       sequiaDicha = true;
       clearTimeout(sequiaTimer);
       sequiaTimer = setTimeout(() => {

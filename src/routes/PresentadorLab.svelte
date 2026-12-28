@@ -6,6 +6,7 @@
   import Presentador, { AJUSTE_FOTO } from '../components/Presentador.svelte';
   import Personaje, { type Reaccion } from '../components/Personaje.svelte';
   import Ball from '../components/Ball.svelte';
+  import { TOTAL_BALLS } from '../lib/cards';
   import { APODOS, varsBola } from '../lib/presentador';
   import { ACCIONES, Actor, type Accion, type Punto } from '../lib/actuacion';
   import { Escena } from '../lib/presentadorEscena';
@@ -63,7 +64,7 @@
     actor.cuentaAtras();
     luego(1600, () => {
       const conApodo = Object.keys(APODOS).map(Number);
-      bola = Math.random() < 0.6 ? conApodo[Math.floor(Math.random() * conApodo.length)] : 1 + Math.floor(Math.random() * 90);
+      bola = Math.random() < 0.6 ? conApodo[Math.floor(Math.random() * conApodo.length)] : 1 + Math.floor(Math.random() * TOTAL_BALLS);
       actor.bola();
       escena.frase('bola', varsBola(bola), { numero: actor.puntos.bola });
     });

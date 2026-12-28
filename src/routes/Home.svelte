@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { href, navigate } from '../lib/router.svelte';
+  import { TOTAL_BALLS } from '../lib/cards';
   import Ball from '../components/Ball.svelte';
   import Personaje from '../components/Personaje.svelte';
   import { totemDef } from '../lib/totems';
@@ -32,7 +33,7 @@
       <span class="b b2"><Ball number={31} size={116} /></span>
       <span class="b b3"><Ball number={27} size={84} /></span>
     </div>
-    <span class="eyebrow">Gala interactiva · 90 bolas</span>
+    <span class="eyebrow">Gala interactiva · {TOTAL_BALLS} bolas</span>
     <h1>Bingo de Nochevieja</h1>
     <p class="lead">Sube fotos, vídeos, canciones o frases del año. Cada recuerdo se esconde en una bola del bombo: suena en la pantalla grande y toda la sala intenta adivinar qué es.</p>
   </div>

@@ -50,7 +50,7 @@ describe('validación de mensajes', () => {
   it.each([
     ['versión desconocida', { v: 2 }],
     ['bola fuera de rango', { drawn: [0] }],
-    ['bola 91', { drawn: [91] }],
+    ['bola 51', { drawn: [51] }],
     ['bolas repetidas', { drawn: [3, 3] }],
     ['bola no entera', { drawn: [2.5] }],
     ['fase desconocida', { phase: 'pausa' }],
@@ -281,7 +281,7 @@ describe('reacciones', () => {
 
   it('valida lo que llega de la red', () => {
     expect(parseState(full({ rx: 17 }))?.rx).toBe(17);
-    expect(parseState(full({ rx: 91 }))).toEqual(full()); // valor raro: se ignora, el estado sigue valiendo
+    expect(parseState(full({ rx: 51 }))).toEqual(full()); // valor raro: se ignora, el estado sigue valiendo
     expect(parseSala('toque', { card: 7, n: 0, rx: { ball: 17, r: r({ 0: 2 }) } })).toEqual({ t: 'toque', card: 7, n: 0, rx: { ball: 17, r: r({ 0: 2 }) } });
     expect(parseSala('toque', { card: 7, n: 3, rx: { ball: 17, r: r({ 1: 999, 2: -4 }) } })).toEqual({ t: 'toque', card: 7, n: 3, rx: { ball: 17, r: r({ 1: REACCION_MAX_N }) } });
     for (const malo of [{ ball: 0, r: r({ 0: 1 }) }, { ball: 17, r: [1] }, { ball: 17, r: r({}) }, { ball: 17 }, 'x', null]) {

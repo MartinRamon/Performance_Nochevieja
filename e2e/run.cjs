@@ -121,7 +121,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     await page.waitForSelector('text=Cartones generados');
     await page.waitForSelector('.ballgrid');
     const withContent = await page.locator('.ballgrid .b.has').count();
-    check((await page.locator('.ballgrid .b').count()) === 90 && withContent === nApproved, `tablero de 90 bolas con ${withContent} números con contenido`);
+    check((await page.locator('.ballgrid .b').count()) === 50 && withContent === nApproved, `tablero de 50 bolas con ${withContent} números con contenido`);
     await shot(page, '06a-admin-bolas');
 
     // Reasignación manual: «Foto 0» toma el número de «Foto 1» (se intercambian)
@@ -146,7 +146,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     log('URL impresión:', print.url(), 'slots:', await print.locator('.slot').count());
     check((await print.locator('.slot').count()) === 6, 'página de impresión con 6 cartones (una serie)');
     const seriesNums = await print.locator('.card .cell:not(.empty)').allInnerTexts();
-    check(seriesNums.length === 90 && new Set(seriesNums).size === 90, 'la serie impresa contiene los 90 números sin repetir');
+    check(seriesNums.length === 72 && new Set(seriesNums).size === 50, 'los 6 cartones impresos cubren los 50 números');
     await shot(print, '06-imprimir');
     const pdfPath = path.join(OUT, 'cartones.pdf');
     await print.emulateMedia({ media: 'print' });
@@ -175,7 +175,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     check(await mobile.locator('.me .pj').count() === 1, 'el jugador ve su personaje junto al cartón');
     const myNum = Number((await mobile.locator('.card .num').innerText()).replace(/\D/g, ''));
     check(myNum === 7, `jugador recibe el cartón nº ${myNum} (1–6 reservados para imprimir)`);
-    check((await mobile.locator('.card .cell').count()) === 27 && (await mobile.locator('.card .cell:not(.empty)').count()) === 15, 'cartón digital 3×9 con 15 números');
+    check((await mobile.locator('.card .cell').count()) === 15 && (await mobile.locator('.card .cell:not(.empty)').count()) === 12, 'cartón digital 3×5 con 12 números');
     await mobile.locator('.card .cell:not(.empty)').nth(0).click();
     await mobile.locator('.card .cell:not(.empty)').nth(3).click();
     check((await mobile.locator('.card .cell.marked').count()) === 2, 'marcado manual de 2 números');

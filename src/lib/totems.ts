@@ -26,13 +26,13 @@ for (const id of TOTEM_IDS) if (!TOTEM_ID_RE.test(id)) throw new Error(`Identifi
 
 export const totemDef = (id: string | null | undefined) => TOTEMS.find((t) => t.id === id) ?? null;
 
-/** Estado de ánimo del tótem, de mayor a menor prioridad. */
+/** Estado de ánimo del tótem, de mayor a menor prioridad (calibrado para 50 bolas y 12 números). */
 export type TotemMood = 'cerca' | 'racha' | 'telaranas' | 'congelado' | 'humo' | 'reposo';
-export const DRY_SMOKE = 8;
-export const DRY_FROZEN = 10;
-export const DRY_COBWEB = 15;
+export const DRY_SMOKE = 5;
+export const DRY_FROZEN = 7;
+export const DRY_COBWEB = 10;
 
-/** Nivel evolutivo acumulativo (0–4) según total de aciertos del cartón (0–15). */
+/** Nivel evolutivo acumulativo (0–4) según total de aciertos del cartón (0–12). */
 export type TotemLevel = 0 | 1 | 2 | 3 | 4;
 
 export interface EvoStage {
@@ -44,10 +44,10 @@ export interface EvoStage {
 
 export const EVO_STAGES: readonly EvoStage[] = [
   { level: 0, minHits: 0, label: 'Recién llegado', detail: 'Aspecto base' },
-  { level: 1, minHits: 3, label: 'Calentando', detail: 'Pajarita de gala' },
-  { level: 2, minHits: 6, label: 'En la fiesta', detail: 'Gafas de fiesta' },
-  { level: 3, minHits: 9, label: 'Modo VIP', detail: 'Capa VIP y destellos' },
-  { level: 4, minHits: 12, label: 'Leyenda', detail: 'Aura dorada y cotillón' },
+  { level: 1, minHits: 2, label: 'Calentando', detail: 'Pajarita de gala' },
+  { level: 2, minHits: 5, label: 'En la fiesta', detail: 'Gafas de fiesta' },
+  { level: 3, minHits: 8, label: 'Modo VIP', detail: 'Capa VIP y destellos' },
+  { level: 4, minHits: 10, label: 'Leyenda', detail: 'Aura dorada y cotillón' },
 ];
 
 export function levelForHits(hits: number): TotemLevel {

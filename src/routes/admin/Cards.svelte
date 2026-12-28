@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { backend } from '../../lib/backend';
-  import { CARDS_PER_SERIES, TOTAL_BALLS, generateCards } from '../../lib/cards';
+  import { CARDS_PER_SERIES, COLS, NUMBERS_PER_CARD, ROWS, TOTAL_BALLS, generateCards } from '../../lib/cards';
   import { absoluteUrl, href } from '../../lib/router.svelte';
   import type { BingoEvent, CardRow, Item } from '../../lib/types';
   import Qr from '../../components/Qr.svelte';
@@ -91,8 +91,8 @@
 {#if !event.frozen}
   <section class="card-panel">
     <h3>Generar cartones</h3>
-    <p>Bingo español de {TOTAL_BALLS} bolas: cartones de 3 filas × 9 columnas con 15 números, en series de {CARDS_PER_SERIES}
-      cartones que entre todos llevan del 1 al {TOTAL_BALLS} sin repetir.</p>
+    <p>Bingo de {TOTAL_BALLS} bolas: cartones de {ROWS} filas × {COLS} columnas con {NUMBERS_PER_CARD} números, en series de {CARDS_PER_SERIES}
+      cartones que entre todos cubren del 1 al {TOTAL_BALLS}.</p>
     <p>Contenido aprobado: <strong class:low={approved.length > TOTAL_BALLS}>{approved.length}</strong> de {TOTAL_BALLS} bolas.
       {#if approved.length <= TOTAL_BALLS}Las {TOTAL_BALLS - approved.length} bolas restantes se cantarán solo con el número.{/if}</p>
     {#if approved.length > TOTAL_BALLS}

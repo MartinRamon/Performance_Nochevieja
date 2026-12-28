@@ -210,7 +210,7 @@ async function simular(ctx) {
     await bombo.locator('button.start').click({ force: true });
     await sleep(300);
     await bombo.evaluate(([slug, primeras]) => {
-      const k = Object.keys(localStorage).find((x) => { try { return JSON.parse(localStorage[x]).order?.length === 90; } catch { return false; } });
+      const k = Object.keys(localStorage).find((x) => { try { return JSON.parse(localStorage[x]).order?.length === 50; } catch { return false; } });
       const g = JSON.parse(localStorage[k]);
       g.order = [...primeras, ...g.order.filter((x) => !primeras.includes(x))]; g.index = 0;
       window.__clave = [k, JSON.stringify(g)];

@@ -21,8 +21,8 @@ export interface Premio {
   ganadores: Ganador[]; // más de uno si hay empate
 }
 
-/** Mínimo para que el premio tenga gracia: por debajo no se entrega. */
-export const MINIMO: Record<PremioId, number> = { aUna: 3, gafe: 8, pesado: 10, contenido: 2 };
+/** Mínimo para que el premio tenga gracia (calibrado para 50 bolas): por debajo no se entrega. */
+export const MINIMO: Record<PremioId, number> = { aUna: 2, gafe: 6, pesado: 10, contenido: 2 };
 
 export interface DatosPremios {
   cards: readonly Card[];

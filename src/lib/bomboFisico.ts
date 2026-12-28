@@ -13,8 +13,8 @@ const { Engine, Bodies, Body, Composite } = Matter;
 
 /** Radio interior de la esfera, en unidades del mundo. */
 export const RADIO = 200;
-/** Radio de cada bola: 90 bolas ocupan ~38 % del círculo, como en un bombo lleno. */
-export const BOLA_R = 13;
+/** Radio de cada bola: 50 bolas ocupan ~32 % del círculo, bien legibles dentro del bombo. */
+export const BOLA_R = 16;
 /** Recorrido del tubo de salida (sale por arriba y gira a la derecha), en unidades del mundo. */
 export const TUBO: { x: number; y: number }[] = [
   { x: 0, y: -RADIO + BOLA_R },

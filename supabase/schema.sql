@@ -3,7 +3,7 @@
 -- Ejecutar completo en: Supabase > SQL Editor > New query > Run.
 -- Es idempotente en lo posible (se puede volver a ejecutar).
 -- Después: añadir el correo del administrador en public.admins (ver final).
--- Modelo: bingo español de 90 bolas; cada elemento aprobado se asocia a un número.
+-- Modelo: bingo de 50 bolas; cada elemento aprobado se asocia a un número.
 -- Si la base de datos viene de la versión con categorías, este script la migra
 -- (elimina la tabla de categorías y añade el número de bola a los elementos).
 -- =====================================================================
@@ -52,15 +52,18 @@ create table if not exists public.items (
   clip_start real,
   clip_end real,
   status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
-  ball_number int check (ball_number between 1 and 90),
+  ball_number int check (ball_number between 1 and 50),
   uploader_id uuid,
   uploader_name text check (uploader_name is null or char_length(uploader_name) <= 40),
   created_at timestamptz not null default now(),
   constraint items_text_kind check ((kind = 'text') = (text_content is not null)),
   constraint items_clip check (clip_start is null or clip_end is null or clip_end > clip_start)
 );
--- Migración desde la versión por categorías (no hace nada en una instalación nueva).
-alter table public.items add column if not exists ball_number int check (ball_number between 1 and 90);
+-- Migración idempotente a 50 bolas (limpia asignaciones > 50 antes de ajustar la restricción).
+alter table public.items add column if not exists ball_number int;
+alter table public.items drop constraint if exists items_ball_number_check;
+update public.items set ball_number = null where ball_number > 50;
+alter table public.items add constraint items_ball_number_check check (ball_number between 1 and 50);
 alter table public.items drop column if exists category_id;
 -- Canciones de Deezer: audio sin fichero propio. Solo se guarda el identificador de la canción;
 -- el título lo escribe quien la envía y el sonido se reproduce desde Deezer.
@@ -221,7 +224,7 @@ begin
   if not found then raise exception 'Cartón inexistente o sin permiso para cambiar su tótem'; end if;
 end $$;
 
--- Números de bola: al generar los cartones se reparten al azar los números 1–90 entre
+-- Números de bola: al generar los cartones se reparten al azar los números 1–50 entre
 -- el contenido aprobado. Después, un elemento que se aprueba recibe un número libre al
 -- azar y uno que deja de estar aprobado lo pierde (disparador de más abajo).
 create or replace function public.freeze_event(p_event_id uuid, p_num_cards int) returns void
@@ -231,13 +234,13 @@ begin
   if not public.is_admin() then raise exception 'No autorizado'; end if;
   if p_num_cards < 1 or p_num_cards > 999 then raise exception 'Número de cartones no válido'; end if;
   select count(*) into v_n from public.items where event_id = p_event_id and status = 'approved';
-  if v_n > 90 then
-    raise exception 'Hay % elementos aprobados y solo 90 bolas: rechaza %', v_n, v_n - 90;
+  if v_n > 50 then
+    raise exception 'Hay % elementos aprobados y solo 50 bolas: rechaza %', v_n, v_n - 50;
   end if;
   update public.events set frozen = true, card_seed = gen_random_uuid()::text, num_cards = p_num_cards
    where id = p_event_id;
   update public.items set ball_number = null where event_id = p_event_id;
-  with b as (select g as ball, row_number() over (order by random()) as k from generate_series(1, 90) g),
+  with b as (select g as ball, row_number() over (order by random()) as k from generate_series(1, 50) g),
        i as (select id, row_number() over (order by random()) as k
                from public.items where event_id = p_event_id and status = 'approved')
   update public.items it set ball_number = b.ball from i join b using (k) where it.id = i.id;
@@ -264,12 +267,12 @@ begin
         and exists (select 1 from public.events e where e.id = new.event_id and e.frozen) then
     -- Bloquea el evento para que dos aprobaciones simultáneas no elijan el mismo número.
     perform 1 from public.events where id = new.event_id for update;
-    select g into new.ball_number from generate_series(1, 90) g
+    select g into new.ball_number from generate_series(1, 50) g
      where not exists (select 1 from public.items x
                         where x.event_id = new.event_id and x.ball_number = g and x.id <> new.id)
      order by random() limit 1;
     if new.ball_number is null then
-      raise exception 'Ya hay 90 elementos con número de bola: rechaza alguno antes.';
+      raise exception 'Ya hay 50 elementos con número de bola: rechaza alguno antes.';
     end if;
   end if;
   return new;
@@ -284,7 +287,7 @@ language plpgsql volatile security definer set search_path = public as $$
 declare it public.items; v_other uuid;
 begin
   if not public.is_admin() then raise exception 'No autorizado'; end if;
-  if p_ball is null or p_ball < 1 or p_ball > 90 then raise exception 'Número de bola no válido'; end if;
+  if p_ball is null or p_ball < 1 or p_ball > 50 then raise exception 'Número de bola no válido'; end if;
   select * into it from public.items where id = p_item_id for update;
   if it.id is null or it.status <> 'approved' then
     raise exception 'Solo se puede numerar contenido aprobado';

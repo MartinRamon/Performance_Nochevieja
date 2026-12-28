@@ -6,9 +6,10 @@
   import Salida from '../components/Salida.svelte';
   import { APODOS } from '../lib/presentador';
   import { DURACION, ENTRADAS, ESPECIALES, duracionSalida, siguienteEntrada, type Dentro, type Entrada } from '../lib/extraccion';
+  import { TOTAL_BALLS } from '../lib/cards';
   import type { Modo } from '../lib/bomboFisico';
 
-  const TODAS = Array.from({ length: 90 }, (_, i) => i + 1);
+  const TODAS = Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
   let quedan = $state<number[]>([...TODAS]);
   let modo = $state<Modo>('reposo');
   let extraer = $state<number | null>(null);

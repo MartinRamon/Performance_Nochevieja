@@ -6,7 +6,7 @@
   import Premios, { type PasoPremios } from '../components/Premios.svelte';
   import Reacciones from '../components/Reacciones.svelte';
   import { Actor } from '../lib/actuacion';
-  import { checkCard, generateCards } from '../lib/cards';
+  import { TOTAL_BALLS, checkCard, generateCards } from '../lib/cards';
   import { burst, fireworks } from '../lib/fx';
   import { REACCIONES } from '../lib/live';
   import { calcularPremios, juntar, type Premio } from '../lib/premios';
@@ -36,7 +36,7 @@
   /** Juega una partida al azar hasta el bingo y calcula sus premios con el mismo código que el bombo. */
   function simular() {
     const cards = generateCards(NOMBRES.length, String(Math.random()));
-    const orden = shuffle(Array.from({ length: 90 }, (_, i) => i + 1), cryptoRng());
+    const orden = shuffle(Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1), cryptoRng());
     const salidas = new Set<number>();
     let lineAt = 0, line: number[] = [], bingo: number[] = [];
     for (const n of orden) {
