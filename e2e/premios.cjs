@@ -179,7 +179,7 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     check(await reac(m1, 0).isDisabled(), 'con la partida terminada no hay reacciones');
 
     // ---- Premios ----
-    await tv.click('button:has-text("Entregar los premios")');
+    await tv.click('button:has-text("Entregar los premios")', { force: true }); // late, como el de comenzar
     const paso = async (titulo, nombre, dato, captura) => {
       await tv.waitForSelector(`.entrega h1:has-text("${titulo}")`);
       check(await tv.locator('.entrega .quien strong').count() === 0, `«${titulo}»: primero el sobre, sin decir quién`);

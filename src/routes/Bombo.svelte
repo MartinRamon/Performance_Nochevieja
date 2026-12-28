@@ -11,7 +11,7 @@
   import Presentador from '../components/Presentador.svelte';
   import { APODOS, varsBola, type Disparador, type Vars } from '../lib/presentador';
   import { vocesEs } from '../lib/voz';
-  import { ESPECIALES, duracionSalida, siguienteEntrada, type Entrada } from '../lib/extraccion';
+  import { DURACION, ESPECIALES, dentroDe, duracionSalida, siguienteEntrada, type Entrada } from '../lib/extraccion';
   import { Actor, type Punto } from '../lib/actuacion';
   import { Escena } from '../lib/presentadorEscena';
   import { cargarConfig } from '../lib/presentadorConfig';
@@ -28,7 +28,7 @@
   import { calcularPremios, juntar, type Premio } from '../lib/premios';
   import { totemDef, totemStatus } from '../lib/totems';
   import { sfx } from '../lib/sfx';
-  import { anchorInStage, computeFlip, type BallAnchor } from '../lib/transicion';
+  import { VENTANA, anchorInStage, computeFlip, computeNacimiento, type BallAnchor, type Nacimiento } from '../lib/transicion';
 
   let { slug }: { slug: string } = $props();
 
@@ -80,12 +80,23 @@
   let saliendo = $state(false);
   let boca = $state({ dx: 0, dy: -200 });
   let entrada = $state<Entrada>('salto');
+  /** La bola ya ha girado y enseña lo que lleva dentro. */
+  let asoma = $state(false);
   let stageW = $state(0);
   let stageH = $state(0);
   // Transición Portal Iris + FLIP de la bola entre extracción, reproducción y revelado.
   let playSeq = $state(0);
   let portalOrigin = $state({ ox: 50, oy: 44, r0: 84 });
   let playBallOrigin = $state<BallAnchor | null>(null);
+  /** La foto o el vídeo nacen de la miniatura de la bola; el vinilo, del que se ve en ella. */
+  let nace = $state<Nacimiento | null>(null);
+  let viniloOrigen = $state<BallAnchor | null>(null);
+  /** El contenido se abre desde la cara girada de la bola (no al saltar ni al repetir). */
+  let desdeDentro = $state(false);
+  /** Un vídeo no se mueve hasta que la escena termina de abrirse: mientras, crece su miniatura. */
+  let abriendo = $state(false);
+  /** Ancho que le queda al bocadillo del presentador sin tapar el título revelado (px). */
+  let globoMax = $state<number | null>(null);
   let revealBallOrigin = $state<BallAnchor | null>(null);
   const reducedMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Canciones de Deezer: suenan desde su web, con un enlace que caduca a los 15 minutos.
@@ -129,6 +140,7 @@
   const playingFor = $derived(g && g.lineWinners.length ? 'BINGO' : 'LÍNEA');
   const isAV = $derived(!!current && (current.item.kind === 'video' || current.item.kind === 'audio') && current.playable && (!!current.mediaUrl || current.item.deezer_id != null));
   const playKind = $derived<'visual' | 'audio' | 'text'>(!current ? 'visual' : current.item.kind === 'text' ? 'text' : isAV && current.item.kind !== 'video' ? 'audio' : 'visual');
+  const dentro = $derived(dentroDe(current));
   const previewImg = $derived(current ? (current.item.kind === 'image' ? current.mediaUrl : current.thumbUrl) : null);
   const unplayable = $derived([...loaded.values()].filter((l) => !l.playable));
   const canciones = $derived([...loaded.values()].filter((l) => l.item.deezer_id != null && l.playable));
@@ -421,13 +433,23 @@
     clearTimer();
     if (b) boca = b;
     saliendo = false;
+    asoma = false;
     rxBola = null;
     rxCount = 0;
     saltanCon(bola);
     sfx.pop(!!ESPECIALES[bola]);
     if (conPresentador) tick().then(() => { ubicar(); actor.bola(); presentar('bola', varsBola(bola), 1, { numero: actor.puntos.bola }); });
     if (!ESPECIALES[bola]) burst(0.3);
-    startTimer(duracionSalida(bola, !!current), afterExtract);
+    startTimer(duracionSalida(bola, !!current), asomar);
+  }
+  /** Con contenido, la bola gira y enseña lo que lleva dentro antes de abrirse. */
+  function asomar() {
+    if (!current || !dentro) { afterExtract(); return; }
+    asoma = true;
+    if (conPresentador) actor.mirar(actor.puntos.bola ?? null, DURACION.asomar);
+    // La foto grande, ya decodificada cuando le toque crecer desde la miniatura.
+    if (current.item.kind === 'image' && current.mediaUrl) { const i = new Image(); i.src = current.mediaUrl; i.decode?.().catch(() => {}); }
+    startTimer(DURACION.asomar, afterExtract);
   }
   function afterExtract() {
     if (current) play();
@@ -469,11 +491,19 @@
     if (!li) { showNumberOnly(); return; }
     const origin = captureBallAnchor('.sale, .reveal .bola, .reveal .reveal-ball');
     playBallOrigin = origin;
+    const vista = asoma ? stageEl?.querySelector<HTMLImageElement>('.sale .dorso img') : null;
+    nace = origin && vista && stageEl && playKind === 'visual' && !reducedMotion
+      ? computeNacimiento(origin, { width: stageEl.clientWidth, height: stageEl.clientHeight }, { width: vista.naturalWidth, height: vista.naturalHeight })
+      : null;
+    desdeDentro = asoma;
+    abriendo = false;
+    viniloOrigen = asoma && origin && playKind === 'audio' ? { ...origin, size: origin.size * VENTANA } : null;
     portalOrigin = origin
-      ? { ox: origin.ox, oy: origin.oy, r0: Math.round(origin.size * 0.34) }
+      ? { ox: origin.ox, oy: origin.oy, r0: Math.round(origin.size * (asoma ? VENTANA / 2 : 0.34)) }
       : { ox: 50, oy: 44, r0: Math.round(ballSize * 0.34) };
     playSeq++;
     phase = 'play';
+    asoma = false;
     rxBola = null; // al repetir un contenido, las reacciones esperan a su nuevo revelado
     clearInterval(vigia);
     const esCancion = li.item.deezer_id != null;
@@ -492,16 +522,27 @@
         cancionUrl = url;
       }
       await tick();
+      if (playKind === 'visual' && !reducedMotion) {
+        abriendo = true;
+        const el = mediaEl;
+        if (el && el.readyState >= 1) el.currentTime = clipBounds(li.item, el).start; // primer fotograma, listo
+        startTimer(nace ? APERTURA.nace : APERTURA.iris, () => { abriendo = false; tProgress = 0; startMedia(); vigilar(); });
+        return;
+      }
       startMedia();
       vigilar();
     } else {
       sfx.portal();
-      if (Math.random() < 0.35) presentar('antesClip');
+      // Un texto hay que leerlo entero: el presentador se aparta, como en los vídeos, y no lo tapa su bocadillo.
+      if (playKind === 'text') { callar(); actor.apartarse(); }
+      else if (Math.random() < 0.35) presentar('antesClip');
       else if (conPresentador) tick().then(() => { ubicar(); actor.mirar(actor.puntos.bola ?? null, 2500); });
       const secs = li.item.kind === 'text' ? settings.textSeconds : settings.imageSeconds;
       startTimer(secs * 1000, reveal);
     }
   }
+  /** Lo que tarda en abrirse la escena (ms): igual que `portal-nace` y `portal-iris` en los estilos. */
+  const APERTURA = { nace: 900, iris: 560 };
   let nCancion = 0;
   /** Pide un enlace reciente al fragmento y empieza a cargarlo (se llama ya en la cuenta atrás).
    * Devuelve null si no hay conexión o la canción no está disponible. */
@@ -574,6 +615,8 @@
     clearInterval(vigia);
     mediaEl?.pause();
     phase = 'reveal';
+    abriendo = false;
+    medirGlobo();
     rxBola = currentBall;
     rxCount = 0;
     sfx.reveal();
@@ -581,6 +624,17 @@
     actor.volver();
     if (current.item.uploader_name && Math.random() < 0.5) { actor.revelado(); presentar('revelado', { quien: current.item.uploader_name.trim() }); }
     scheduleNext(settings.revealSeconds);
+  }
+  /** El bocadillo se estrecha (y crece hacia arriba) para no tapar el título que se acaba de revelar. */
+  function medirGlobo() {
+    globoMax = null;
+    tick().then(() => {
+      const t = stageEl?.querySelector('.reveal .title'), p = presEl?.getBoundingClientRect();
+      if (!t || !p?.width || phase !== 'reveal') return;
+      const texto = document.createRange();
+      texto.selectNodeContents(t);
+      globoMax = Math.max(120, Math.round(texto.getBoundingClientRect().left - (p.left + p.width * 0.62) - 16));
+    });
   }
   function replay() {
     if (verifyOpen || !current || premios || !(phase === 'reveal' || phase === 'play' || phase === 'finished')) return;
@@ -639,7 +693,7 @@
     else {
       needsGesture = false;
       resumeTimer();
-      if (phase === 'play' && isAV && mediaEl) {
+      if (phase === 'play' && isAV && mediaEl && !abriendo) {
         const el = mediaEl;
         el.play().catch((err) => {
           if (err?.name === 'AbortError' || phase !== 'play' || mediaEl !== el) return;
@@ -810,7 +864,7 @@
           {#if phase === 'countdown'}<div class="cuenta" style="font-size:{Math.round(bomboW * 0.55)}px">{#key count}<div class="count">{count}</div>{/key}</div>{/if}
           {#if fuera && currentBall != null}
             <div class="sale" style="width:{ballSize}px; height:{ballSize}px">
-              <Salida number={currentBall} {entrada} especial={ESPECIALES[currentBall] ?? null} desde={boca} size={ballSize} />
+              <Salida number={currentBall} {entrada} especial={ESPECIALES[currentBall] ?? null} desde={boca} size={ballSize} {dentro} {asoma} />
             </div>
             <div class="rotulo" style="top:calc(var(--cy) + {ballSize / 2 + 8}px)">
               <h2 class="ballno">¡El {currentBall}!</h2>
@@ -844,19 +898,20 @@
       </div>
     {:else if phase === 'play' && current && currentBall != null}
       {#key playSeq}
-      <div class="media" data-kind={playKind} style="--ox:{portalOrigin.ox}%; --oy:{portalOrigin.oy}%; --r0:{portalOrigin.r0}px">
+      <div class="media" class:nace data-kind={playKind} style="--ox:{portalOrigin.ox}%; --oy:{portalOrigin.oy}%; --r0:{portalOrigin.r0}px{desdeDentro ? '; --o0:1' : ''}{nace ? `; --nx:${nace.dx}px; --ny:${nace.dy}px; --ns:${nace.scale}; --r1:${nace.r1}px` : ''}">
         <div class="iris-ring" aria-hidden="true"></div>
         {#if isAV && current.item.kind === 'video'}
           {#if current.thumbUrl}<img class="ambient" src={current.thumbUrl} alt="" aria-hidden="true" />{/if}
+          {#if current.thumbUrl}<img class="tapa" src={current.thumbUrl} alt="" />{/if}
           <!-- svelte-ignore a11y_media_has_caption -->
-          <video bind:this={mediaEl} src={current.mediaUrl} playsinline preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></video>
+          <video bind:this={mediaEl} class:espera={abriendo} src={current.mediaUrl} playsinline preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></video>
         {:else if isAV}
           {#if current.mediaUrl || cancionUrl}
             <audio bind:this={mediaEl} src={current.mediaUrl ?? cancionUrl} preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></audio>
           {/if}
           {#if current.item.deezer_id != null}<div class="sello"><LogoDeezer alto={30} /></div>{/if}
           <div class="audio-stage">
-            <div class="vinyl-wrap">
+            <div class="vinyl-wrap" class:vuela={viniloOrigen} use:flipFrom={viniloOrigen}>
               <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
                 <circle class="track" cx="60" cy="60" r="56" />
                 <circle class="fill" cx="60" cy="60" r="56" style="stroke-dashoffset:{351.86 * (1 - tProgress)}" />
@@ -882,10 +937,11 @@
           <p class="question">🎬 (sin vista previa)</p>
           {#if !current.playable}<p class="warn floating">No se puede reproducir este {current.item.kind === 'video' ? 'vídeo' : 'audio'} aquí.</p>{/if}
         {/if}
-        <div class="progress"><div style="width:{tProgress * 100}%"></div></div>
-        <div class="corner" use:flipFrom={playBallOrigin}><Ball number={currentBall} size={110} /></div>
+        <div class="progress"><div style="width:{abriendo ? 0 : tProgress * 100}%"></div></div>
         <span class="ask">¿Sabes qué es?</span>
       </div>
+      <!-- Fuera de la escena: el círculo que se abre no la recorta mientras vuela a su esquina -->
+      <div class="corner" style:--flip-o={desdeDentro ? 0 : null} use:flipFrom={playBallOrigin}><Ball number={currentBall} size={110} /></div>
       {/key}
     {:else if (phase === 'reveal' || phase === 'finished') && currentBall != null && !(phase === 'finished' && g?.bingoWinners.length)}
       <div class="center reveal" style:padding-left={conPresentador ? `${presW}px` : null}>
@@ -977,7 +1033,7 @@
     {/if}
 
     {#if conPresentador && phase !== 'loading' && phase !== 'error'}
-      <div class="presentador" bind:this={presEl}>
+      <div class="presentador" bind:this={presEl} style:--globo={phase === 'reveal' && globoMax ? `${globoMax}px` : null}>
         <Presentador {actor} variante={presCfg.variante} traje={presCfg.traje} foto={presCfg.foto} ajuste={presCfg.ajuste}
           dice={presDice} size={presW} />
       </div>
@@ -1122,9 +1178,29 @@
     animation: portal-iris .54s var(--ease-out) both;
   }
   @keyframes portal-iris {
-    0% { clip-path: circle(var(--r0, 84px) at var(--ox, 50%) var(--oy, 44%)); opacity: .35; }
+    0% { clip-path: circle(var(--r0, 84px) at var(--ox, 50%) var(--oy, 44%)); opacity: var(--o0, .35); }
     24% { opacity: 1; }
     100% { clip-path: circle(150% at var(--ox, 50%) var(--oy, 44%)); opacity: 1; }
+  }
+  /* La foto o el vídeo crecen desde la miniatura de la bola: el círculo y la imagen van a la par hasta
+     que esta llega a su tamaño; después el círculo se abre hasta los bordes. */
+  .media.nace { animation: portal-nace .9s both; }
+  @keyframes portal-nace {
+    0% { clip-path: circle(var(--r0) at var(--ox) var(--oy)); animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
+    62% { clip-path: circle(var(--r1) at 50% 50%); animation-timing-function: ease-in; }
+    100% { clip-path: circle(150% at 50% 50%); }
+  }
+  .media.nace .kenburns { animation: kb 14s ease-out both, crece .9s both; }
+  .media.nace .tapa { animation: crece .9s both; }
+  @keyframes crece {
+    0% { translate: var(--nx) var(--ny); scale: var(--ns); animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
+    62%, 100% { translate: 0 0; scale: 1; }
+  }
+  .media.nace .iris-ring { animation: aro-nace .9s both; }
+  @keyframes aro-nace {
+    0% { transform: scale(.9); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
+    62% { transform: translate(calc(var(--nx) * -1), calc(var(--ny) * -1)) scale(calc(.9 / var(--ns))); opacity: .85; animation-timing-function: ease-in; }
+    100% { transform: translate(calc(var(--nx) * -1), calc(var(--ny) * -1)) scale(calc(1.9 / var(--ns))); opacity: 0; }
   }
   .iris-ring {
     position: absolute; left: var(--ox, 50%); top: var(--oy, 44%);
@@ -1145,7 +1221,10 @@
     filter: blur(44px) saturate(1.45) brightness(.38); pointer-events: none; z-index: 0;
   }
   .media video, .media img:not(.ambient) { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
-  .media[data-kind='visual'] video { animation: cinema-push .58s var(--ease-out) both; }
+  /* El vídeo aparece ya quieto en su sitio, encima de su miniatura */
+  .media video.espera { visibility: hidden; }
+  .media img.tapa { position: absolute; inset: 0; }
+  .media .tapa { animation: cinema-push .58s var(--ease-out) both; }
   @keyframes cinema-push { from { transform: scale(1.06); } to { transform: none; } }
   .kenburns { animation: kb 14s ease-out both; }
   @keyframes kb { from { transform: scale(1.04); } to { transform: scale(1.13); } }
@@ -1166,7 +1245,8 @@
     animation: ball-flip .56s cubic-bezier(.22, 1.12, .36, 1) both;
   }
   @keyframes ball-flip {
-    from { transform: translate(var(--flip-dx, 0px), var(--flip-dy, 0px)) scale(var(--flip-scale, 1)); }
+    from { transform: translate(var(--flip-dx, 0px), var(--flip-dy, 0px)) scale(var(--flip-scale, 1)); opacity: var(--flip-o, 1); }
+    45% { opacity: 1; }
     to { transform: none; }
   }
 
@@ -1179,6 +1259,8 @@
     position: relative; width: min(300px, 34vh); height: min(300px, 34vh); display: grid; place-items: center;
     animation: vinyl-birth .58s var(--ease-spring) both;
   }
+  .vinyl-wrap.vuela:not(:global(.flipping)) { animation: none; }
+  .vinyl-wrap:global(.flipping) { animation: ball-flip .62s var(--ease-out) both; }
   @keyframes vinyl-birth {
     0% { transform: scale(.52) rotate(-32deg); opacity: .2; }
     100% { transform: none; opacity: 1; }
@@ -1247,6 +1329,7 @@
   .paused .quote-stage::after,
   .paused :global(.flipping),
   .paused .kenburns,
+  .paused .tapa,
   .paused .count,
   .paused :global(.salida),
   .paused :global(.salida *) { animation-play-state: paused; }
@@ -1396,7 +1479,7 @@
   @keyframes foco { from { opacity: .55; } to { opacity: 1; } }
   @keyframes latido { 50% { transform: scale(1.07); } }
   @media (prefers-reduced-motion: reduce) {
-    .foco, .auna, .vinyl, .vinyl-wrap, .stage::before, .reveal, .frame-in, .quote-stage, .quote-stage::after, .media[data-kind='visual'] video, :global(.flipping) { animation: none; }
+    .foco, .auna, .vinyl, .vinyl-wrap, .stage::before, .reveal, .frame-in, .quote-stage, .quote-stage::after, .media .tapa, :global(.flipping) { animation: none; }
     .iris-ring { display: none; }
     .media { animation: reveal-in .18s ease-out both; }
     .fila, .sitio { transition: none; }

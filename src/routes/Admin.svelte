@@ -119,7 +119,7 @@
       <label for="nn">Nombre</label>
       <input id="nn" bind:value={newName} oninput={() => (newSlug = slugify(newName))} maxlength="80" required />
       <label for="ns">Identificador (en los enlaces)</label>
-      <input id="ns" bind:value={newSlug} pattern={'[a-z0-9-]{3,40}'} required />
+      <input id="ns" bind:value={newSlug} pattern={'[a-z0-9\\-]{3,40}'} required />
       <div class="row" style="margin-top:1rem"><button type="submit">Crear</button></div>
     </form>
   {:else if event}

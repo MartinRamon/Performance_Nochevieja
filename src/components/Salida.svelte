@@ -4,11 +4,13 @@
   import { onMount } from 'svelte';
   import Ball from './Ball.svelte';
   import { burst, fireworks } from '../lib/fx';
-  import type { Entrada, Especial } from '../lib/extraccion';
+  import type { Dentro, Entrada, Especial } from '../lib/extraccion';
 
   let {
-    number, entrada = 'salto', especial = null, desde = { dx: 0, dy: -200 }, size = 280,
-  }: { number: number; entrada?: Entrada; especial?: Especial | null; desde?: { dx: number; dy: number }; size?: number } = $props();
+    number, entrada = 'salto', especial = null, desde = { dx: 0, dy: -200 }, size = 280, dentro = null, asoma = false,
+  }: { number: number; entrada?: Entrada; especial?: Especial | null; desde?: { dx: number; dy: number }; size?: number;
+    /** Lo que lleva dentro; se enseña al girar la bola (`asoma`). */
+    dentro?: Dentro | null; asoma?: boolean } = $props();
 
   onMount(() => {
     if (especial === 'llega') setTimeout(() => burst(0.5), 900);
@@ -23,18 +25,24 @@
 
 <div class="salida e-{entrada}" style="--s:{size}px; --sx:{desde.dx}px; --sy:{desde.dy}px">
   <div class="bola" class:voltea={especial === 'arribaAbajo'} class:tiembla={especial === 'abuelo'}>
-    <Ball {number} {size} />
-    {#if especial === 'bonita'}
-      <svg class="sobre" viewBox="0 0 100 100" aria-hidden="true">
-        <g class="lazo"><path d="M50 9 L30 -3 Q24 9 30 21 Z M50 9 L70 -3 Q76 9 70 21 Z" fill="#ff4fa3" /><circle cx="50" cy="9" r="6" fill="#d3127a" /></g>
-        <ellipse cx="27" cy="62" rx="8" ry="4.5" fill="#ff8cc6" opacity=".75" /><ellipse cx="73" cy="62" rx="8" ry="4.5" fill="#ff8cc6" opacity=".75" />
-      </svg>
-    {:else if especial === 'abuelo'}
-      <svg class="sobre" viewBox="0 0 100 100" aria-hidden="true">
-        <g class="gafas" fill="rgba(255,255,255,.25)" stroke="#2b1d12" stroke-width="2.6"><circle cx="38" cy="25" r="8" /><circle cx="62" cy="25" r="8" /><path d="M46 25 h8 M30 24 l-12 -3 M70 24 l12 -3" fill="none" /></g>
-        <path class="bigote" d="M32 75 Q41 68 50 73 Q59 68 68 75 Q59 81 50 77 Q41 81 32 75 Z" fill="#f4f1ea" stroke="#c9c3b6" stroke-width="1" />
-      </svg>
-    {/if}
+    <div class="giro" class:girada={asoma && dentro}>
+      <div class="cara">
+        <Ball {number} {size} />
+        {#if especial === 'bonita'}
+          <svg class="sobre" viewBox="0 0 100 100" aria-hidden="true">
+            <g class="lazo"><path d="M50 9 L30 -3 Q24 9 30 21 Z M50 9 L70 -3 Q76 9 70 21 Z" fill="#ff4fa3" /><circle cx="50" cy="9" r="6" fill="#d3127a" /></g>
+            <ellipse cx="27" cy="62" rx="8" ry="4.5" fill="#ff8cc6" opacity=".75" /><ellipse cx="73" cy="62" rx="8" ry="4.5" fill="#ff8cc6" opacity=".75" />
+          </svg>
+        {:else if especial === 'abuelo'}
+          <svg class="sobre" viewBox="0 0 100 100" aria-hidden="true">
+            <g class="gafas" fill="rgba(255,255,255,.25)" stroke="#2b1d12" stroke-width="2.6"><circle cx="38" cy="25" r="8" /><circle cx="62" cy="25" r="8" /><path d="M46 25 h8 M30 24 l-12 -3 M70 24 l12 -3" fill="none" /></g>
+            <path class="bigote" d="M32 75 Q41 68 50 73 Q59 68 68 75 Q59 81 50 77 Q41 81 32 75 Z" fill="#f4f1ea" stroke="#c9c3b6" stroke-width="1" />
+          </svg>
+        {/if}
+      </div>
+      <!-- Se monta desde que sale para que la imagen esté lista al girar -->
+      {#if dentro}<div class="cara dorso"><Ball {number} {size} {dentro} /></div>{/if}
+    </div>
   </div>
 
   {#if especial === 'uvas'}
@@ -77,6 +85,16 @@
 <style>
   .salida { position: relative; width: var(--s); height: var(--s); }
   .bola { position: relative; width: var(--s); height: var(--s); }
+  /* Gira sobre sí misma y enseña lo que lleva dentro */
+  .giro { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; }
+  .girada { transform: perspective(1100px) rotateY(180deg); animation: gira .62s cubic-bezier(.45, .05, .25, 1) both; }
+  @keyframes gira {
+    from { transform: perspective(1100px) rotateY(0); }
+    50% { transform: perspective(1100px) rotateY(90deg) scale(1.12); }
+    to { transform: perspective(1100px) rotateY(180deg); }
+  }
+  .cara { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+  .dorso { transform: rotateY(180deg); }
   .sobre, .escena { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 
   /* --- entradas desde la boca del tubo --- */

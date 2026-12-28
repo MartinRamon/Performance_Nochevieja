@@ -18,6 +18,14 @@ Después, desde la raíz: `npm run build && npm run e2e`. Las capturas y el PDF 
 VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && node e2e/canciones.cjs
 ```
 
+## De la bola al contenido
+
+`e2e/contenido.cjs` (≈ 35 s) recorre una foto, un vídeo, un audio y un texto: la bola gira y enseña lo que lleva dentro, la imagen nace en su sitio, el vídeo espera a la apertura, y ni el presentador ni su bocadillo tapan el texto o el título. Necesita los medios de `e2e/media`.
+
+```bash
+VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && node e2e/contenido.cjs
+```
+
 ## Reacciones y premios
 
 `e2e/premios.cjs` (≈ 30 s) usa dos móviles y la pantalla del bombo: reacciones durante el revelado, recuento de toques, bingo y entrega de los cuatro premios, más la página de ensayo. Prepara el orden de las bolas en la partida guardada para no jugarla entera.

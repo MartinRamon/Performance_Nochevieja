@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DURACION } from '../../lib/extraccion';
   import { keys, del } from 'idb-keyval';
   import { TOTAL_BALLS } from '../../lib/cards';
   import { clearGame } from '../../lib/game';
@@ -18,7 +19,7 @@
     const s = event.settings;
     const show = i.kind === 'image' ? s.imageSeconds : i.kind === 'text' ? s.textSeconds
       : i.clip_start != null && i.clip_end != null ? i.clip_end - i.clip_start : Math.min(i.duration_s ?? s.maxClipSeconds, s.maxClipSeconds);
-    return show + s.revealSeconds + s.countdownSeconds + ANIM;
+    return show + s.revealSeconds + s.countdownSeconds + ANIM + DURACION.asomar / 1000;
   };
   const canciones = $derived(balls.filter((i) => i.deezer_id != null).length);
   const numberOnly = $derived(event.settings.countdownSeconds + ANIM + event.settings.numberSeconds);
