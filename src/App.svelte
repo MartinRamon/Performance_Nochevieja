@@ -10,6 +10,7 @@
   import Print from './routes/Print.svelte';
   import PresentadorLab from './routes/PresentadorLab.svelte';
   import ExtraccionLab from './routes/ExtraccionLab.svelte';
+  import PremiosLab from './routes/PremiosLab.svelte';
 
   const page = $derived(route.path[0] ?? '');
   const slug = $derived(route.path[1] ?? '');
@@ -29,6 +30,8 @@
     <PresentadorLab />
   {:else if page === 'extracciones'}
     <ExtraccionLab />
+  {:else if page === 'premios'}
+    <PremiosLab />
   {:else if page === 'imprimir' && slug}
     <Print {slug} from={Number(route.query.desde ?? 1)} to={Number(route.query.hasta ?? 0)} />
   {:else}

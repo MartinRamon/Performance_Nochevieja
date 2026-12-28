@@ -6,7 +6,7 @@
 //    que se reconecta o llega tarde queda al día con el siguiente. Latido cada 15 s y
 //    reenvío cuando un móvil saluda.
 //  - «sala:<slug>» (móviles → TV): avisos de los jugadores (saludo, toque de tótem,
-//    canto de línea/bingo). Los móviles solo envían; no reciben lo que mandan los demás.
+//    reacciones, canto de línea/bingo). Los móviles solo envían; no reciben lo que mandan los demás.
 //
 // La partida no depende de este canal: si falla, el bombo sigue igual y los móviles
 // siguen marcando a mano (decisión D12). Aquí solo hay lógica; el transporte
@@ -31,6 +31,11 @@ export const TOQUE_MAX_N = 20;
 export const TOQUE_HOST_GAP_MS = 600;
 /** Ventana con la que la TV mide la demanda de toques. */
 export const TOQUE_WINDOW_MS = 10_000;
+// Reacciones: van en el mismo envío que los toques, así que no añaden mensajes al límite.
+/** Reacciones que se pueden lanzar durante el revelado. El orden es el del protocolo. */
+export const REACCIONES = ['🤣', '😱', '🔥', '🍇', '🥂'] as const;
+/** Reacciones de cada tipo que caben en un envío. */
+export const REACCION_MAX_N = 5;
 /** Enfriamiento por cartón de los cantos (evita repeticiones por toques nerviosos). */
 export const CANTO_COOLDOWN_MS = 3_000;
 const MAX_CARD = 999;
@@ -50,13 +55,16 @@ export interface LiveState {
   phase: LivePhase;
   at: number; // reloj de la TV (ms): ordena los mensajes de una misma partida
   tq?: number; // intervalo entre envíos de toques que pide la TV (ms)
+  rx?: number; // bola cuyo contenido se acaba de revelar: admite reacciones
 }
 export type LiveStateInput = Omit<LiveState, 'v' | 'at' | 'tq'>;
 
 export type CantoKind = 'linea' | 'bingo';
+/** Reacciones de un envío: a qué bola y cuántas de cada tipo (en el orden de REACCIONES). */
+export interface Reacciones { ball: number; r: number[] }
 export type SalaEvent =
   | { t: 'hola' }
-  | { t: 'toque'; card: number; n: number }
+  | { t: 'toque'; card: number; n: number; rx?: Reacciones }
   | { t: 'canto'; card: number; kind: CantoKind };
 
 /** Transporte: lo implementa cada backend. */
@@ -86,7 +94,16 @@ export function parseState(p: unknown): LiveState | null {
   if (o.phase !== 'ready' && o.phase !== 'playing' && o.phase !== 'finished') return null;
   if (typeof o.at !== 'number' || !Number.isFinite(o.at)) return null;
   const tq = isInt(o.tq, TOQUE_MIN_MS, 10 * TOQUE_MAX_MS) ? o.tq : undefined;
-  return { v: 1, seed: o.seed, game: o.game, drawn: o.drawn, line: o.line, bingo: o.bingo, phase: o.phase, at: o.at, ...(tq ? { tq } : {}) };
+  const rx = isInt(o.rx, 1, TOTAL_BALLS) ? o.rx : undefined;
+  return { v: 1, seed: o.seed, game: o.game, drawn: o.drawn, line: o.line, bingo: o.bingo, phase: o.phase, at: o.at, ...(tq ? { tq } : {}), ...(rx ? { rx } : {}) };
+}
+
+function parseReacciones(p: unknown): Reacciones | null {
+  if (!p || typeof p !== 'object') return null;
+  const o = p as Record<string, unknown>;
+  if (!isInt(o.ball, 1, TOTAL_BALLS) || !Array.isArray(o.r) || o.r.length !== REACCIONES.length) return null;
+  const r = o.r.map((n) => (isInt(n, 0, 1_000_000) ? Math.min(n, REACCION_MAX_N) : 0));
+  return r.some((n) => n > 0) ? { ball: o.ball, r } : null;
 }
 
 export function parseSala(event: string, p: unknown): SalaEvent | null {
@@ -94,8 +111,10 @@ export function parseSala(event: string, p: unknown): SalaEvent | null {
   if (event === 'hola') return { t: 'hola' };
   if (event === 'toque' && isInt(o.card, 1, MAX_CARD)) {
     // Sin `n` (versiones anteriores del móvil) cuenta como un toque; un valor raro se acota.
-    const n = isInt(o.n, 1, 1_000_000) ? Math.min(o.n, TOQUE_MAX_N) : 1;
-    return { t: 'toque', card: o.card, n };
+    // Cero solo vale si el envío trae reacciones.
+    const rx = parseReacciones(o.rx);
+    const n = isInt(o.n, 1, 1_000_000) ? Math.min(o.n, TOQUE_MAX_N) : rx && o.n === 0 ? 0 : 1;
+    return { t: 'toque', card: o.card, n, ...(rx ? { rx } : {}) };
   }
   if (event === 'canto' && isInt(o.card, 1, MAX_CARD) && (o.kind === 'linea' || o.kind === 'bingo')) {
     return { t: 'canto', card: o.card, kind: o.kind };
@@ -209,6 +228,7 @@ export class LivePlayer {
   private lastToqueSent = -Infinity;
   private toquesPending = 0;
   private toqueCard = 0;
+  private reacPending: Reacciones | null = null;
   private toqueTimer: ReturnType<typeof setTimeout> | null = null;
   private lastCanto = new Map<CantoKind, number>();
   private cbs: (() => void)[] = [];
@@ -238,22 +258,40 @@ export class LivePlayer {
    */
   toque(card: number): boolean {
     if (this.status !== 'online') return false;
-    this.toqueCard = card;
     this.toquesPending++;
-    if (!this.toqueTimer) {
-      const wait = Math.max(0, this.lastToqueSent + (this.state?.tq ?? TOQUE_MIN_MS) - this.now());
-      this.toqueTimer = setTimeout(() => this.flushToques(), wait);
-    }
+    this.programar(card);
     return true;
+  }
+
+  /**
+   * Reacción al contenido recién revelado (`tipo`: posición en REACCIONES). Comparte envío con
+   * los toques. Devuelve false si no hay conexión o la TV no admite reacciones en este momento.
+   */
+  reaccion(card: number, tipo: number): boolean {
+    const ball = this.state?.rx;
+    if (this.status !== 'online' || !ball || !REACCIONES[tipo]) return false;
+    if (this.reacPending?.ball !== ball) this.reacPending = { ball, r: REACCIONES.map(() => 0) };
+    this.reacPending.r[tipo] = Math.min(REACCION_MAX_N, this.reacPending.r[tipo] + 1);
+    this.programar(card);
+    return true;
+  }
+
+  private programar(card: number) {
+    this.toqueCard = card;
+    if (this.toqueTimer) return;
+    const wait = Math.max(0, this.lastToqueSent + (this.state?.tq ?? TOQUE_MIN_MS) - this.now());
+    this.toqueTimer = setTimeout(() => this.flushToques(), wait);
   }
 
   private flushToques() {
     this.toqueTimer = null;
-    if (!this.toquesPending) return;
+    const rx = this.reacPending;
+    if (!this.toquesPending && !rx) return;
     const n = Math.min(this.toquesPending, TOQUE_MAX_N);
     this.toquesPending = 0;
+    this.reacPending = null;
     this.lastToqueSent = this.now();
-    this.link.send('toque', { card: this.toqueCard, n }).catch(() => {});
+    this.link.send('toque', { card: this.toqueCard, n, ...(rx ? { rx } : {}) }).catch(() => {});
   }
 
   /** Avisa a la TV de que este cartón canta línea o bingo. */

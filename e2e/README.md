@@ -18,6 +18,16 @@ Después, desde la raíz: `npm run build && npm run e2e`. Las capturas y el PDF 
 VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && node e2e/canciones.cjs
 ```
 
+## Reacciones y premios
+
+`e2e/premios.cjs` (≈ 30 s) usa dos móviles y la pantalla del bombo: reacciones durante el revelado, recuento de toques, bingo y entrega de los cuatro premios, más la página de ensayo. Prepara el orden de las bolas en la partida guardada para no jugarla entera.
+
+```bash
+VITE_SUPABASE_URL= VITE_SUPABASE_ANON_KEY= npm run build && node e2e/premios.cjs
+```
+
+## Varias pruebas a la vez
+
 Vite solo admite un servidor de vista previa por proyecto: para lanzar varias pruebas a la vez, abrir uno (`npm run preview`) y pasar su dirección en `BASE=http://localhost:4173/`.
 
 ## Vídeos HEVC (H.265)

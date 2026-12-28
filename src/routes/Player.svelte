@@ -3,7 +3,7 @@
   import { backend } from '../lib/backend';
   import { COLS, ROWS, generateCards, type Card } from '../lib/cards';
   import { burst } from '../lib/fx';
-  import { LivePlayer, type CantoKind, type LiveState, type LiveStatus } from '../lib/live';
+  import { LivePlayer, REACCIONES, type CantoKind, type LiveState, type LiveStatus } from '../lib/live';
   import type { PublicEvent } from '../lib/types';
   import BingoCard from '../components/BingoCard.svelte';
   import Personaje, { type Reaccion } from '../components/Personaje.svelte';
@@ -34,6 +34,11 @@
   let reac = $state<Reaccion | null>(null);
   let tapTimes: number[] = [];
   let tapHint = $state('');
+  // Reacciones: solo mientras la TV muestra un contenido recién revelado
+  const NOMBRE_REACCION = ['Risa', 'Susto', 'Fuego', 'Uvas', 'Brindis'];
+  const reaccionar = $derived(liveStatus === 'online' && liveState?.phase === 'playing' && liveState.rx != null);
+  let ecos = $state<{ id: number; i: number; dx: number }[]>([]);
+  let ecoSeq = 0;
 
   const mineKey = $derived(`bingo:mycard:${slug}`);
   const marksKey = $derived(ev?.card_seed && number ? `bingo:marks:${slug}:${ev.card_seed}:${number}` : '');
@@ -111,6 +116,14 @@
     reac = { seq: (reac?.seq ?? 0) + 1, n: tapTimes.length };
     tapHint = live?.toque(number) ? '' : 'Sin conexión con el bombo: solo lo ves tú.';
   }
+  function reaccion(i: number) {
+    if (!number || !live?.reaccion(number, i)) return;
+    navigator.vibrate?.(10);
+    // Se ve al momento en el móvil; a la pantalla llega agrupada con los toques.
+    const id = ++ecoSeq;
+    ecos = [...ecos.slice(-11), { id, i, dx: (id * 37) % 40 - 20 }];
+    setTimeout(() => (ecos = ecos.filter((x) => x.id !== id)), 900);
+  }
   async function saveTotem(e: Event) {
     e.preventDefault();
     if (!number || !pickTotem) return;
@@ -185,6 +198,17 @@
     {:else if token}
       <button class="secondary small" onclick={() => { pickTotem = null; changing = true; }}>Elegir tótem</button>
     {/if}
+    <div class="reacs" class:abiertas={reaccionar}>
+      <p class="hint">{reaccionar ? '¡Reacciona! Sale en la pantalla grande' : 'Podrás reaccionar cuando se revele un contenido'}</p>
+      <div class="emojis">
+        {#each REACCIONES as e, i (e)}
+          <button type="button" disabled={!reaccionar} onclick={() => reaccion(i)} aria-label="Reaccionar: {NOMBRE_REACCION[i]}">
+            <span aria-hidden="true">{e}</span>
+            {#each ecos.filter((x) => x.i === i) as x (x.id)}<span class="eco" style="--dx:{x.dx}px" aria-hidden="true">{e}</span>{/each}
+          </button>
+        {/each}
+      </div>
+    </div>
     <BingoCard number={number} grid={card.grid} series={card.series} marked={marks} winningRows={myRows} eventName={ev.name} interactive onToggle={toggle} />
     <p class="live hint" class:on={liveStatus === 'online'}>
       {#if liveStatus === 'online'}
@@ -230,6 +254,21 @@
   .me strong { font-size: 1.05rem; }
   .tap { padding: 1.4rem 0 0; background: none; box-shadow: none; border-radius: 16px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .tap:active { transform: none; }
+  /* Ocupa siempre su sitio: así el cartón no se mueve justo cuando se va a marcar */
+  .reacs { margin: 0 0 .8rem; }
+  .reacs p { margin: 0 0 .3rem; text-align: center; }
+  .reacs.abiertas p { color: var(--gold-2); }
+  .emojis { display: grid; grid-template-columns: repeat(5, 1fr); gap: .4rem; }
+  .emojis button {
+    position: relative; justify-content: center; padding: .25em 0; font-size: 1.7rem; line-height: 1.3; border-radius: 14px; background: var(--surface-strong);
+    box-shadow: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background .3s, opacity .3s;
+  }
+  .emojis button:disabled { opacity: .35; filter: grayscale(1); }
+  .abiertas .emojis button { background: rgba(255, 79, 163, .32); }
+  .emojis button:active:not(:disabled) { transform: scale(.92); }
+  .eco { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; animation: eco .9s ease-out both; }
+  @keyframes eco { to { transform: translate(var(--dx), -90px) scale(1.4); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .eco { display: none; } }
   .modal { position: fixed; inset: 0; z-index: 25; background: rgba(5,2,18,.8); display: grid; place-items: center; padding: 1rem; }
   .box { width: min(440px, 96vw); background: #1b0b33; }
   .live { text-align: center; margin: .6rem 0 0; }

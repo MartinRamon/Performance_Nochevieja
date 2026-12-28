@@ -12,6 +12,9 @@ export interface GameState {
   lineWinners: number[]; // cartones con línea dada por buena
   bingoWinners: number[]; // cartones con bingo dado por bueno
   startedAt: string;
+  // Datos para los premios del final (faltan en partidas guardadas por versiones anteriores)
+  lineAt?: number; // bolas que habían salido al darse la primera línea
+  toques?: Record<number, number>; // toques recibidos de cada cartón
 }
 
 const key = (slug: string) => `bingo:game:${slug}`;
@@ -43,6 +46,6 @@ export function newGame(slug: string, cardSeed: string): GameState {
   const balls = Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
   return {
     version: 2, slug, cardSeed, order: shuffle(balls, cryptoRng()), index: 0,
-    lineWinners: [], bingoWinners: [], startedAt: new Date().toISOString(),
+    lineWinners: [], bingoWinners: [], startedAt: new Date().toISOString(), toques: {},
   };
 }

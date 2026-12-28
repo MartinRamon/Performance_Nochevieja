@@ -47,6 +47,7 @@
         <a class="btn" href={href(['bombo', event.slug])} target="_blank">Abrir pantalla del bombo ↗</a>
         <a class="btn secondary" href={href(['presentador'])} target="_blank">Configurar presentador ↗</a>
         <a class="btn secondary" href={href(['extracciones'])} target="_blank">Ensayar extracciones ↗</a>
+        <a class="btn secondary" href={href(['premios'])} target="_blank">Ensayar premios y reacciones ↗</a>
         <a class="btn secondary" href={href(['bombo', event.slug], { presentador: 0 })} target="_blank">Bombo sin presentador ↗</a>
       </div>
       <h4>Atajos de teclado</h4>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  BOMBO_EVENT, CANTO_COOLDOWN_MS, HEARTBEAT_MS, HOLA_REPLY_MIN_MS, LiveHost, LivePlayer, TOQUE_HOST_GAP_MS, TOQUE_MAX_N, TOQUE_MIN_MS,
+  BOMBO_EVENT, CANTO_COOLDOWN_MS, HEARTBEAT_MS, HOLA_REPLY_MIN_MS, LiveHost, LivePlayer, REACCIONES, REACCION_MAX_N, TOQUE_HOST_GAP_MS, TOQUE_MAX_N, TOQUE_MIN_MS,
   isNewer, parseSala, parseState, type LiveLink, type LiveState, type LiveStateInput, type LiveStatus,
 } from '../src/lib/live';
 
@@ -251,6 +251,61 @@ describe('LivePlayer (móvil)', () => {
     f.failSends();
     const p = new LivePlayer(f.link, 'semilla');
     expect(await p.canto(2, 'bingo')).toBe(false);
+    p.close();
+  });
+});
+
+describe('reacciones', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const r = (o: Record<number, number>) => REACCIONES.map((_, i) => o[i] ?? 0);
+
+  it('valida lo que llega de la red', () => {
+    expect(parseState(full({ rx: 17 }))?.rx).toBe(17);
+    expect(parseState(full({ rx: 91 }))).toEqual(full()); // valor raro: se ignora, el estado sigue valiendo
+    expect(parseSala('toque', { card: 7, n: 0, rx: { ball: 17, r: r({ 0: 2 }) } })).toEqual({ t: 'toque', card: 7, n: 0, rx: { ball: 17, r: r({ 0: 2 }) } });
+    expect(parseSala('toque', { card: 7, n: 3, rx: { ball: 17, r: r({ 1: 999, 2: -4 }) } })).toEqual({ t: 'toque', card: 7, n: 3, rx: { ball: 17, r: r({ 1: REACCION_MAX_N }) } });
+    for (const malo of [{ ball: 0, r: r({ 0: 1 }) }, { ball: 17, r: [1] }, { ball: 17, r: r({}) }, { ball: 17 }, 'x', null]) {
+      expect(parseSala('toque', { card: 7, n: 2, rx: malo })).toEqual({ t: 'toque', card: 7, n: 2 });
+    }
+  });
+
+  it('viajan con los toques en un único envío por intervalo', () => {
+    const f = fakeLink();
+    const p = new LivePlayer(f.link, 'semilla', () => Date.now());
+    f.status('online');
+    f.sent.length = 0;
+    f.receive(BOMBO_EVENT, full({ rx: 17 }));
+    expect(p.reaccion(7, 0)).toBe(true);
+    vi.advanceTimersByTime(0);
+    expect(f.sent).toEqual([{ event: 'toque', payload: { card: 7, n: 0, rx: { ball: 17, r: r({ 0: 1 }) } } }]);
+    for (let i = 0; i < 9; i++) p.reaccion(7, 3);
+    p.reaccion(7, 4); p.toque(7); p.toque(7);
+    vi.advanceTimersByTime(TOQUE_MIN_MS);
+    expect(f.sent).toHaveLength(2);
+    expect(f.sent[1].payload).toEqual({ card: 7, n: 2, rx: { ball: 17, r: r({ 3: REACCION_MAX_N, 4: 1 }) } });
+    vi.advanceTimersByTime(5 * TOQUE_MIN_MS);
+    expect(f.sent).toHaveLength(2); // sin nada pendiente no se envía
+    p.close();
+  });
+
+  it('solo se admiten con un contenido revelado y no se mezclan con las de otra bola', () => {
+    const f = fakeLink();
+    const p = new LivePlayer(f.link, 'semilla', () => Date.now());
+    f.status('online');
+    f.receive(BOMBO_EVENT, full());
+    expect(p.reaccion(7, 0)).toBe(false);
+    f.receive(BOMBO_EVENT, full({ rx: 17 }));
+    expect(p.reaccion(7, REACCIONES.length)).toBe(false);
+    f.sent.length = 0;
+    p.reaccion(7, 0); vi.advanceTimersByTime(0);
+    p.reaccion(7, 1);
+    f.receive(BOMBO_EVENT, full({ at: 2000, rx: 40 }));
+    p.reaccion(7, 2);
+    vi.advanceTimersByTime(TOQUE_MIN_MS);
+    expect(f.sent.at(-1)!.payload.rx).toEqual({ ball: 40, r: r({ 2: 1 }) });
+    f.status('offline');
+    expect(p.reaccion(7, 0)).toBe(false);
     p.close();
   });
 });

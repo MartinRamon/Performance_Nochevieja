@@ -22,6 +22,9 @@
   import Salida from '../components/Salida.svelte';
   import BingoCard from '../components/BingoCard.svelte';
   import Personaje, { type Reaccion } from '../components/Personaje.svelte';
+  import Reacciones from '../components/Reacciones.svelte';
+  import Premios, { type PasoPremios } from '../components/Premios.svelte';
+  import { calcularPremios, juntar, type Premio } from '../lib/premios';
   import { totemDef, totemStatus } from '../lib/totems';
 
   let { slug }: { slug: string } = $props();
@@ -82,6 +85,12 @@
   /** Segundos sin que avance el sonido de una canción antes de pasar al revelado. */
   const CORTE_S = 6;
   const GRADA_REFRESH_MS = 20_000;
+  // Reacciones de los móviles: abiertas desde que se revela un contenido hasta que sale la bola siguiente.
+  let rxBola = $state<number | null>(null);
+  let reacciones = $state<Reacciones | null>(null);
+  // Premios del final: se calculan al empezar la entrega
+  let premios = $state.raw<Premio[] | null>(null);
+  let entrega = $state<Premios | null>(null);
   /** Reacciones por toque que pueden empezar en un mismo segundo (las demás se descartan). */
   const MAX_REACCIONES_POR_SEGUNDO = 10;
 
@@ -154,6 +163,7 @@
     const withContent = items!.filter((i) => i.status === 'approved' && i.ball_number != null);
     loaded = await preloadItems(backend, withContent, (done, t) => (progress = { done, total: t }));
     g = loadGame(slug, event!.card_seed!);
+    if (g) g.toques ??= {};
     phase = 'ready';
     startLive();
   }
@@ -171,6 +181,7 @@
   const liveSnapshot = $derived(event?.card_seed ? {
     seed: event.card_seed, game: g?.startedAt ?? '', drawn: [...drawn],
     line: g ? [...g.lineWinners] : [], bingo: g ? [...g.bingoWinners] : [], phase: livePhase,
+    ...(rxBola != null ? { rx: rxBola } : {}),
   } : null);
   $effect(() => { if (live && liveSnapshot) live.publish(liveSnapshot); });
 
@@ -178,7 +189,11 @@
     if (event) backend.listCards(event.id).then((r) => (cardRows = r)).catch(() => {});
   }
   function onSala(e: SalaEvent) {
-    if (e.t === 'toque') { onToque(e.card, e.n); return; }
+    if (e.t === 'toque') {
+      if (e.n > 0) onToque(e.card, e.n);
+      if (e.rx && e.rx.ball === rxBola) reacciones?.lanzar(e.rx.r);
+      return;
+    }
     if (e.t !== 'canto') return;
     let who = cardRows.find((r) => r.number === e.card)?.player_name;
     if (who === undefined) refreshCards();
@@ -233,6 +248,8 @@
     setTimeout(() => { actor.aUna(); presentar('aUna', { k: aUna }); }, 2500);
   });
   function onToque(card: number, n: number) {
+    // Cuentan para los premios aunque no quepa su animación.
+    if (g?.toques && livePhase === 'playing' && card <= cards.length) g.toques[card] = (g.toques[card] ?? 0) + n;
     if (!fila.some((t) => t.number === card)) { refreshCards(); return; }
     const t = Date.now();
     reacTimes = reacTimes.filter((x) => t - x < 1000);
@@ -338,6 +355,7 @@
     clearTimer();
     if (b) boca = b;
     saliendo = false;
+    rxBola = null;
     saltanCon(bola);
     if (conPresentador) tick().then(() => { ubicar(); actor.bola(); presentar('bola', varsBola(bola), 1, { numero: actor.puntos.bola }); });
     if (!ESPECIALES[bola]) burst(0.3);
@@ -358,6 +376,7 @@
   }
   async function play() {
     phase = 'play';
+    rxBola = null; // al repetir un contenido, las reacciones esperan a su nuevo revelado
     const li = current;
     if (!li) { showNumberOnly(); return; }
     const esCancion = li.item.deezer_id != null;
@@ -443,13 +462,14 @@
     clearTimer();
     mediaEl?.pause();
     phase = 'reveal';
+    rxBola = currentBall;
     burst(0.35);
     actor.volver();
     if (current.item.uploader_name && Math.random() < 0.5) { actor.revelado(); presentar('revelado', { quien: current.item.uploader_name.trim() }); }
     scheduleNext(settings.revealSeconds);
   }
   function replay() {
-    if (!current || !(phase === 'reveal' || phase === 'play' || phase === 'finished')) return;
+    if (!current || premios || !(phase === 'reveal' || phase === 'play' || phase === 'finished')) return;
     clearTimer();
     play();
   }
@@ -461,6 +481,41 @@
     else if (phase === 'extract') { if (saliendo) emerger(currentBall!, null); else { clearTimer(); afterExtract(); } }
     else if (phase === 'play') reveal();
     else if (phase === 'reveal') { clearTimer(); nextBall(); }
+    else if (phase === 'finished') { if (premios) entrega?.avanzar(); else entregar(); }
+  }
+
+  // ---------- premios del final ----------
+  function losPremios(): Premio[] {
+    if (!g) return [];
+    return calcularPremios({
+      cards, drawn, lineWinners: g.lineWinners, bingoWinners: g.bingoWinners, lineAt: g.lineAt, asignados: cardRows, toques: g.toques ?? {},
+      contenidos: [...loaded.values()].filter((l) => l.item.ball_number != null)
+        .map((l) => ({ autor: l.item.uploader_name, foto: drawnSet.has(l.item.ball_number!) ? l.thumbUrl : null })),
+    });
+  }
+  const hayPremios = $derived(phase === 'finished' && !premios && losPremios().length > 0);
+  function entregar() {
+    if (phase !== 'finished' || premios || verifyOpen) return;
+    const p = losPremios();
+    if (!p.length) return;
+    clearTimer();
+    celebration = null;
+    cantos = []; // el aviso del bingo taparía el título
+    persist();
+    premios = p;
+  }
+  const FRASE_PREMIO: Record<Premio['id'], Disparador> = { aUna: 'premioAUna', gafe: 'premioGafe', pesado: 'premioPesado', contenido: 'premioContenido' };
+  let frasePremio: ReturnType<typeof setTimeout> | undefined;
+  function onPremio(paso: PasoPremios, p: Premio | null) {
+    clearTimeout(frasePremio); // si se avanza deprisa, que no llegue tarde la del anterior
+    if (paso === 'sobre') { callar(); return; }
+    if (paso === 'inicio') { actor.volver(); actor.irA(0); presentar('premios', {}, 3); return; }
+    if (paso === 'fin') { fireworks(5000); presentar('premiosFin', {}, 3); return; }
+    if (!p) return;
+    burst(0.6);
+    for (const w of p.ganadores) if (w.card != null) reaccionar(w.card, { n: 3 });
+    const nombre = juntar(p.ganadores.map((w) => (w.card != null ? nombreDe(w.card) : w.nombre.split(/\s+/)[0])));
+    frasePremio = setTimeout(() => presentar(FRASE_PREMIO[p.id], { nombre, k: p.k }, 3), 900);
   }
   function togglePause() {
     if (!['countdown', 'extract', 'play', 'reveal'].includes(phase)) return;
@@ -475,7 +530,7 @@
 
   // ---------- verificación ----------
   function openVerify(n: number | null = null) {
-    if (!g) return;
+    if (!g || premios) return;
     wasPausedBeforeVerify = paused;
     if (!paused) togglePause();
     verifyOpen = true; verifyN = n;
@@ -501,6 +556,7 @@
     if (!g || !verifyN) return;
     const list = kind === 'line' ? g.lineWinners : g.bingoWinners;
     if (!list.includes(verifyN)) list.push(verifyN);
+    if (kind === 'line') g.lineAt ??= drawn.length;
     persist();
     celebration = `${kind === 'line' ? '¡LÍNEA!' : '¡BINGO!'} Cartón nº ${verifyN}${vRow?.player_name ? ` · ${vRow.player_name}` : ''}`;
     fireworks(kind === 'bingo' ? 7000 : 3500);
@@ -539,14 +595,14 @@
   const filaTimer = setInterval(() => { if (phase !== 'loading' && phase !== 'error') refreshCards(); }, GRADA_REFRESH_MS);
 
   onMount(() => { init(); poke(); });
-  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); clearInterval(vigia); live?.close(); escena.destruir(); });
+  onDestroy(() => { clearTimer(); clearTimeout(hideControlsTimer); clearInterval(filaTimer); clearInterval(vigia); clearTimeout(frasePremio); live?.close(); escena.destruir(); });
 </script>
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
 
 <div class="bombo" class:paused>
   <section class="stage" bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style="--fila-h:{filaH}px; --pres-w:{presW}px">
-    {#if g && phase !== 'loading' && phase !== 'ready' && phase !== 'error'}
+    {#if g && !premios && phase !== 'loading' && phase !== 'ready' && phase !== 'error'}
       <div class="topbar">
         <span class="playing">Jugamos a <strong>{playingFor}</strong></span>
         {#if g.lineWinners.length}<span class="chip">Línea: {g.lineWinners.join(', ')}</span>{/if}
@@ -557,7 +613,11 @@
       </div>
     {/if}
 
-    {#if phase === 'loading'}
+    {#if premios}
+      <div class="center" style:padding-left={conPresentador ? `${presW}px` : null}>
+        <Premios bind:this={entrega} {premios} auto={settings.autoAdvance} alto={stageH - filaH} onPaso={onPremio} />
+      </div>
+    {:else if phase === 'loading'}
       <div class="center">
         <Drum spinning size={220} />
         <h2>Preparando el bombo…</h2>
@@ -664,7 +724,10 @@
           <h2 class="ballno">¡El {currentBall}!</h2>
         {/if}
         {#if phase === 'reveal' && !settings.autoAdvance}<button onclick={nextBall}>Siguiente bola →</button>{/if}
-        {#if phase === 'finished'}<p class="warn">Se han acabado las bolas.</p>{/if}
+        {#if phase === 'finished'}
+          <p class="warn">Se han acabado las bolas.</p>
+          {#if hayPremios}<button onclick={entregar}>Entregar los premios</button>{/if}
+        {/if}
       </div>
     {:else if phase === 'finished'}
       <div class="center">
@@ -672,6 +735,7 @@
         <p class="winners">Cartón{g!.bingoWinners.length > 1 ? 'es' : ''} nº {g!.bingoWinners.join(', ')}</p>
         {#if winnerNames}<p class="names">{winnerNames}</p>{/if}
         <p class="hint">¡Feliz Año Nuevo!</p>
+        {#if hayPremios}<button onclick={entregar}>Entregar los premios</button>{/if}
       </div>
     {/if}
 
@@ -682,6 +746,8 @@
     {#if cantos.length}
       <div class="cantos" aria-live="polite">{#each cantos as c (c.id)}<div class="canto">{c.text}</div>{/each}</div>
     {/if}
+
+    <Reacciones bind:this={reacciones} --reac-bottom="{filaH}px" />
 
     {#if fila.length && pjW}
       <div class="fila" class:agachados={phase === 'play'} class:dos={dosFilas} class:con-pres={conPresentador} style="--pw:{pjW}px">
@@ -774,7 +840,8 @@
 <style>
   .bombo { display: grid; grid-template-columns: 1fr clamp(200px, 15vw, 290px); height: 100vh; overflow: hidden; }
   .stage { position: relative; display: grid; place-items: center; overflow: hidden; }
-  .center { display: grid; justify-items: center; gap: 1rem; text-align: center; padding: 2rem 2rem calc(var(--fila-h) + 1rem); }
+  /* Por encima de las reacciones, que suben por detrás del texto */
+  .center { position: relative; z-index: 1; display: grid; justify-items: center; gap: 1rem; text-align: center; padding: 2rem 2rem calc(var(--fila-h) + 1rem); }
   .big { font-size: clamp(2.5rem, 6vw, 5rem); margin: 0; }
   .start { font-size: 1.8rem; padding: .6em 1.6em; animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { transform: scale(1.06); box-shadow: 0 4px 0 var(--gold-3), 0 0 40px rgba(247,201,72,.7); } }
@@ -832,7 +899,7 @@
   @keyframes eq { to { height: 100%; } }
   .floating { position: absolute; bottom: 2rem; }
 
-  .reveal .title { max-width: min(92%, 760px); text-wrap: balance; font-size: clamp(2rem, 4.5vw, 3.6rem); margin: .5rem 0 0; color: var(--text); animation: fadeup .6s .3s both; }
+  .reveal .title { max-width: min(60vw, 760px); text-wrap: balance; font-size: clamp(2rem, 4.5vw, 3.6rem); margin: .5rem 0 0; color: var(--text); animation: fadeup .6s .3s both; }
   .disco { position: relative; margin: 0 40px 24px 0; }
   .disco img { display: block; width: min(260px, 26vh); aspect-ratio: 1; object-fit: cover; border-radius: 18px; box-shadow: 0 14px 50px rgba(0, 0, 0, .55); }
   .disco .bola { position: absolute; right: -48px; bottom: -28px; }
