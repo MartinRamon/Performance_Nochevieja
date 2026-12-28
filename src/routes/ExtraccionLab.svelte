@@ -3,7 +3,9 @@
   // de los números especiales, sin necesidad de jugar una partida.
   import { onDestroy } from 'svelte';
   import BomboFisico from '../components/BomboFisico.svelte';
+  import FondoBar from '../components/FondoBar.svelte';
   import Salida from '../components/Salida.svelte';
+  import { sfx } from '../lib/sfx';
   import { APODOS } from '../lib/presentador';
   import { DURACION, ENTRADAS, ESPECIALES, duracionSalida, siguienteEntrada, type Dentro, type Entrada } from '../lib/extraccion';
   import { TOTAL_BALLS } from '../lib/cards';
@@ -33,13 +35,14 @@
   let alto = $state(0);
   let timers: ReturnType<typeof setTimeout>[] = [];
 
-  const W = $derived(Math.round(Math.max(220, Math.min(420, (alto || 700) * 0.55, (ancho || 600) * 0.6))));
-  const ballSize = $derived(Math.round(Math.min(300, W * 0.78)));
-  /** Bolas dentro del bombo: las que quedan más la que está subiendo por el tubo. */
+  const W = $derived(Math.round(Math.max(300, Math.min(620, (ancho || 700) * 0.72, (alto || 700) * 0.85))));
+  const ballSize = $derived(Math.round(Math.min(260, W * 0.45)));
+  /** Bolas sobre la mesa: las que quedan más la que está saliendo por la tronera. */
   const enBombo = $derived(extraer != null ? [...quedan, extraer] : quedan);
 
   function sacar(n: number) {
     if (ocupado) return;
+    sfx.unlock();
     if (!quedan.includes(n)) quedan = [...quedan, n]; // para repetir un especial
     ocupado = true;
     fuera = null;
@@ -47,8 +50,8 @@
     dentro = CONTENIDOS.find((c) => c.id === contenido)?.dentro ?? null;
     modo = 'mezcla';
     entrada = eleccion === 'azar' ? siguienteEntrada(entrada) : eleccion;
-    // Mezcla como en la cuenta atrás y luego la saca.
-    timers.push(setTimeout(() => { quedan = quedan.filter((x) => x !== n); extraer = n; }, 1800));
+    // Apunta con el taco como en la cuenta atrás y rompe el triángulo.
+    timers.push(setTimeout(() => { quedan = quedan.filter((x) => x !== n); extraer = n; sfx.breakShot(); }, 1100));
   }
   function sale(n: number, b: { dx: number; dy: number }) {
     boca = b;
@@ -65,7 +68,8 @@
 
 <div class="lab">
   <section class="escenario" bind:clientWidth={ancho} bind:clientHeight={alto}>
-    <div class="zona" class:atras={fuera != null} style="width:{W}px; height:{Math.round(W * 590 / 460)}px; --cy:{(315 / 590) * 100}%">
+    <FondoBar />
+    <div class="zona" class:atras={fuera != null} style="width:{W}px; height:{Math.round(W * 340 / 560)}px; --cy:50%">
       <div class="cuerpo"><BomboFisico numeros={enBombo} {modo} size={W} {extraer} onSale={sale} /></div>
       {#if fuera != null}
         {#key fuera + entrada}
@@ -82,16 +86,16 @@
   </section>
 
   <section class="card-panel mandos">
-    <h1>Extracciones · pruebas</h1>
-    <p class="hint">Así sale cada bola en el bombo: se mezcla con el soplador, sube por el tubo y llega al centro con uno de tres estilos, que se alternan sin repetirse. Ocho números tienen además su propia escena.</p>
+    <h1>Extracciones · mesa de billar</h1>
+    <p class="hint">En cada turno el taco rompe el triángulo de billar y la bola sorteada sale por la tronera con uno de tres tiros que se alternan sin repetirse.</p>
     <fieldset>
-      <legend>Sacar una bola</legend>
+      <legend>Romper el triángulo</legend>
       <div class="row wrap">
         <button class="small" onclick={alAzar} disabled={ocupado || !quedan.length}>Bola al azar</button>
-        <button class="secondary small" onclick={llenar}>Volver a llenar el bombo</button>
-        <button class="secondary small" onclick={() => (modo = modo === 'mezcla' ? 'reposo' : 'mezcla')} disabled={ocupado}>{modo === 'mezcla' ? 'Apagar el soplador' : 'Encender el soplador'}</button>
+        <button class="secondary small" onclick={llenar}>Recolocar las {TOTAL_BALLS} bolas</button>
+        <button class="secondary small" onclick={() => (modo = modo === 'mezcla' ? 'reposo' : 'mezcla')} disabled={ocupado}>{modo === 'mezcla' ? 'Retirar el taco' : 'Apuntar el taco'}</button>
       </div>
-      <p class="hint">Quedan {quedan.length} bolas.</p>
+      <p class="hint">Quedan {quedan.length} bolas en la mesa.</p>
     </fieldset>
     <fieldset>
       <legend>Números especiales</legend>
@@ -112,7 +116,7 @@
       <legend>Estilo de entrada</legend>
       <label class="opt"><input type="radio" bind:group={eleccion} value="azar" /> Alternar al azar (como en la partida)</label>
       {#each ENTRADAS as e (e)}
-        <label class="opt"><input type="radio" bind:group={eleccion} value={e} /> {({ salto: 'Salto desde el tubo', rueda: 'Cae y rueda', zoom: 'Vuela hacia la cámara' })[e]}</label>
+        <label class="opt"><input type="radio" bind:group={eleccion} value={e} /> {({ salto: 'Carambola en arco (Jump shot)', rueda: 'Tiro a banda con efecto', zoom: 'Tacada directa a cámara' })[e]}</label>
       {/each}
     </fieldset>
   </section>
@@ -122,9 +126,9 @@
   .lab { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(320px, 440px); gap: 1.5rem; align-items: start; padding: 1rem; }
   .escenario {
     position: sticky; top: 1rem; height: min(86vh, 820px); border-radius: 18px; overflow: hidden; display: grid; place-items: center;
-    background: radial-gradient(ellipse at 50% 35%, #3b1a63, #12062a 70%);
+    background: #0b0d14;
   }
-  .zona { position: relative; }
+  .zona { position: relative; z-index: 1; }
   .cuerpo { transition: transform .6s cubic-bezier(.3, .7, .3, 1), opacity .6s; transform-origin: 50% var(--cy); }
   .atras .cuerpo { transform: scale(.62); opacity: .3; }
   .sale { position: absolute; left: 50%; top: var(--cy); transform: translate(-50%, -50%); z-index: 2; }
