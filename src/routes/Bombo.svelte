@@ -1196,7 +1196,8 @@
   @keyframes fadeup { from { transform: translateY(20px); opacity: 0; } }
 
   .media {
-    position: absolute; inset: 0; display: grid; place-items: center; background: #05020d; overflow: hidden;
+    position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center;
+    background: #05020d; overflow: hidden;
     contain: layout paint; will-change: clip-path;
     animation: portal-iris .54s var(--ease-out) both;
   }
@@ -1213,8 +1214,8 @@
     62% { clip-path: circle(var(--r1) at 50% 50%); animation-timing-function: ease-in; }
     100% { clip-path: circle(150% at 50% 50%); }
   }
-  /* Sin salto inicial: `crece` termina en scale 1 al 62 % (0,56 s) y `kb-nace` toma el relevo desde scale(1). */
-  .media.nace .kenburns { will-change: transform; animation: crece .9s both, kb-nace 14s .56s ease-out both; }
+  /* Crece desde la miniatura de la bola hasta encajar entera (`scale: 1`), sin zoom ni recorte posterior. */
+  .media.nace .kenburns { will-change: transform; animation: crece .9s both; }
   .media.nace .tapa { will-change: transform; animation: crece .9s both; }
   .media.nace .ambient { animation: ambient-in .9s both; }
   @keyframes ambient-in { 0%, 52% { opacity: 0; } 100% { opacity: 1; } }
@@ -1222,7 +1223,6 @@
     0% { translate: var(--nx) var(--ny); scale: var(--ns); animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
     62%, 100% { translate: 0 0; scale: 1; }
   }
-  @keyframes kb-nace { from { transform: scale(1); } to { transform: scale(1.1); } }
   .media.nace .iris-ring { animation: aro-nace .9s both; }
   @keyframes aro-nace {
     0% { transform: scale(.9); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .3, 1); }
@@ -1248,14 +1248,16 @@
     filter: blur(28px) saturate(1.4) brightness(.38); transform: translateZ(0);
     pointer-events: none; z-index: 0;
   }
-  .media video, .media img:not(.ambient) { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
+  .media video, .media img:not(.ambient) {
+    position: relative; z-index: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%;
+    object-fit: contain;
+  }
   /* El vídeo aparece ya quieto en su sitio, encima de su miniatura */
   .media video.espera { visibility: hidden; }
   .media img.tapa { position: absolute; inset: 0; }
   .media .tapa { animation: cinema-push .58s var(--ease-out) both; }
   @keyframes cinema-push { from { transform: scale(1.06); } to { transform: none; } }
-  .kenburns { animation: kb 14s ease-out both; }
-  @keyframes kb { from { transform: scale(1.04); } to { transform: scale(1.13); } }
+  .kenburns { animation: none; }
   .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255,255,255,.12); z-index: 3; }
   .ask {
     position: absolute; top: 4.2rem; left: 50%; transform: translateX(-50%); z-index: 3; font-family: var(--font-display);
