@@ -28,6 +28,7 @@
   import { calcularPremios, juntar, type Premio } from '../lib/premios';
   import { totemDef, totemStatus } from '../lib/totems';
   import { sfx } from '../lib/sfx';
+  import { anchorInStage, computeFlip, type BallAnchor } from '../lib/transicion';
 
   let { slug }: { slug: string } = $props();
 
@@ -81,6 +82,12 @@
   let entrada = $state<Entrada>('salto');
   let stageW = $state(0);
   let stageH = $state(0);
+  // Transición Portal Iris + FLIP de la bola entre extracción, reproducción y revelado.
+  let playSeq = $state(0);
+  let portalOrigin = $state({ ox: 50, oy: 44, r0: 84 });
+  let playBallOrigin = $state<BallAnchor | null>(null);
+  let revealBallOrigin = $state<BallAnchor | null>(null);
+  const reducedMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Canciones de Deezer: suenan desde su web, con un enlace que caduca a los 15 minutos.
   let cancionUrl = $state<string | null>(null);
   let sinSonido = $state(false);
@@ -121,6 +128,7 @@
   const cards = $derived(event?.card_seed && event.num_cards ? generateCards(event.num_cards, event.card_seed) : []);
   const playingFor = $derived(g && g.lineWinners.length ? 'BINGO' : 'LÍNEA');
   const isAV = $derived(!!current && (current.item.kind === 'video' || current.item.kind === 'audio') && current.playable && (!!current.mediaUrl || current.item.deezer_id != null));
+  const playKind = $derived<'visual' | 'audio' | 'text'>(!current ? 'visual' : current.item.kind === 'text' ? 'text' : isAV && current.item.kind !== 'video' ? 'audio' : 'visual');
   const previewImg = $derived(current ? (current.item.kind === 'image' ? current.mediaUrl : current.thumbUrl) : null);
   const unplayable = $derived([...loaded.values()].filter((l) => !l.playable));
   const canciones = $derived([...loaded.values()].filter((l) => l.item.deezer_id != null && l.playable));
@@ -434,12 +442,40 @@
     if (g!.index >= g!.order.length) startTimer(secs * 1000, () => (phase = 'finished'));
     else if (settings.autoAdvance) startTimer(secs * 1000, nextBall);
   }
+  function captureBallAnchor(selector: string): BallAnchor | null {
+    if (!stageEl) return null;
+    const el = stageEl.querySelector(selector);
+    if (!el) return null;
+    return anchorInStage(el.getBoundingClientRect(), stageEl.getBoundingClientRect());
+  }
+
+  /** Acción FLIP síncrona al montarse una bola: evita cualquier parpadeo en el primer fotograma. */
+  function flipFrom(node: HTMLElement, from: BallAnchor | null) {
+    if (!from || !stageEl || reducedMotion) return;
+    const to = anchorInStage(node.getBoundingClientRect(), stageEl.getBoundingClientRect());
+    const delta = to ? computeFlip(from, to) : null;
+    if (!delta) return;
+    node.style.setProperty('--flip-dx', `${delta.dx}px`);
+    node.style.setProperty('--flip-dy', `${delta.dy}px`);
+    node.style.setProperty('--flip-scale', String(delta.scale));
+    node.classList.add('flipping');
+    const onEnd = () => node.classList.remove('flipping');
+    node.addEventListener('animationend', onEnd, { once: true });
+    return { destroy: () => node.removeEventListener('animationend', onEnd) };
+  }
+
   async function play() {
+    const li = current;
+    if (!li) { showNumberOnly(); return; }
+    const origin = captureBallAnchor('.sale, .reveal .bola, .reveal .reveal-ball');
+    playBallOrigin = origin;
+    portalOrigin = origin
+      ? { ox: origin.ox, oy: origin.oy, r0: Math.round(origin.size * 0.34) }
+      : { ox: 50, oy: 44, r0: Math.round(ballSize * 0.34) };
+    playSeq++;
     phase = 'play';
     rxBola = null; // al repetir un contenido, las reacciones esperan a su nuevo revelado
     clearInterval(vigia);
-    const li = current;
-    if (!li) { showNumberOnly(); return; }
     const esCancion = li.item.deezer_id != null;
     sinSonido = false; mediaErrNote = null; portadaRota = false; tProgress = 0;
     if (esCancion && !li.playable) { sinSonido = true; reveal(); return; }
@@ -459,6 +495,7 @@
       startMedia();
       vigilar();
     } else {
+      sfx.portal();
       if (Math.random() < 0.35) presentar('antesClip');
       else if (conPresentador) tick().then(() => { ubicar(); actor.mirar(actor.puntos.bola ?? null, 2500); });
       const secs = li.item.kind === 'text' ? settings.textSeconds : settings.imageSeconds;
@@ -532,6 +569,7 @@
   }
   function reveal() {
     if (phase !== 'play' || !g || !current) return;
+    revealBallOrigin = captureBallAnchor('.corner');
     clearTimer();
     clearInterval(vigia);
     mediaEl?.pause();
@@ -805,7 +843,9 @@
         {/if}
       </div>
     {:else if phase === 'play' && current && currentBall != null}
-      <div class="media">
+      {#key playSeq}
+      <div class="media" data-kind={playKind} style="--ox:{portalOrigin.ox}%; --oy:{portalOrigin.oy}%; --r0:{portalOrigin.r0}px">
+        <div class="iris-ring" aria-hidden="true"></div>
         {#if isAV && current.item.kind === 'video'}
           {#if current.thumbUrl}<img class="ambient" src={current.thumbUrl} alt="" aria-hidden="true" />{/if}
           <!-- svelte-ignore a11y_media_has_caption -->
@@ -843,24 +883,25 @@
           {#if !current.playable}<p class="warn floating">No se puede reproducir este {current.item.kind === 'video' ? 'vídeo' : 'audio'} aquí.</p>{/if}
         {/if}
         <div class="progress"><div style="width:{tProgress * 100}%"></div></div>
-        <div class="corner"><Ball number={currentBall} size={110} /></div>
+        <div class="corner" use:flipFrom={playBallOrigin}><Ball number={currentBall} size={110} /></div>
         <span class="ask">¿Sabes qué es?</span>
       </div>
+      {/key}
     {:else if (phase === 'reveal' || phase === 'finished') && currentBall != null && !(phase === 'finished' && g?.bingoWinners.length)}
       <div class="center reveal" style:padding-left={conPresentador ? `${presW}px` : null}>
         {#if current}
           {#if current.item.deezer_id != null && current.thumbUrl && !portadaRota}
-            <div class="pop disco">
-              <img src={current.thumbUrl} alt="" onerror={() => (portadaRota = true)} />
-              <span class="bola"><Ball number={currentBall} size={120} /></span>
+            <div class="disco">
+              <img class="frame-in" src={current.thumbUrl} alt="" onerror={() => (portadaRota = true)} />
+              <span class="bola" use:flipFrom={revealBallOrigin}><Ball number={currentBall} size={120} /></span>
             </div>
           {:else if current.item.deezer_id == null && current.thumbUrl}
-            <div class="pop reveal-frame">
-              <img src={current.thumbUrl} alt="" />
-              <span class="bola"><Ball number={currentBall} size={122} /></span>
+            <div class="reveal-frame">
+              <img class="frame-in" src={current.thumbUrl} alt="" />
+              <span class="bola" use:flipFrom={revealBallOrigin}><Ball number={currentBall} size={122} /></span>
             </div>
           {:else}
-            <div class="pop"><Ball number={currentBall} size={230} /></div>
+            <div class="reveal-ball" use:flipFrom={revealBallOrigin}><Ball number={currentBall} size={230} /></div>
           {/if}
           <h2 class="title">{current.item.title.replace(' – ', '\u00a0– ')}</h2>
           {#if current.cancion && !tituloCompleto(current.item.title, current.cancion)}
@@ -1078,32 +1119,70 @@
 
   .media {
     position: absolute; inset: 0; display: grid; place-items: center; background: #05020d; overflow: hidden;
-    animation: media-in .42s var(--ease-out) both;
+    animation: portal-iris .54s var(--ease-out) both;
   }
-  @keyframes media-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes portal-iris {
+    0% { clip-path: circle(var(--r0, 84px) at var(--ox, 50%) var(--oy, 44%)); opacity: .35; }
+    24% { opacity: 1; }
+    100% { clip-path: circle(150% at var(--ox, 50%) var(--oy, 44%)); opacity: 1; }
+  }
+  .iris-ring {
+    position: absolute; left: var(--ox, 50%); top: var(--oy, 44%);
+    width: calc(var(--r0, 84px) * 2.2); height: calc(var(--r0, 84px) * 2.2);
+    margin: calc(var(--r0, 84px) * -1.1) 0 0 calc(var(--r0, 84px) * -1.1);
+    border-radius: 50%; pointer-events: none; z-index: 4;
+    border: 3px solid rgba(255, 229, 153, .9);
+    box-shadow: 0 0 36px rgba(247, 201, 72, .75), inset 0 0 24px rgba(247, 201, 72, .4);
+    animation: iris-burst .56s var(--ease-out) both;
+  }
+  @keyframes iris-burst {
+    0% { transform: scale(.85); opacity: 1; }
+    55% { opacity: .75; }
+    100% { transform: scale(9.5); opacity: 0; }
+  }
   .ambient {
     position: absolute; inset: -10%; width: 120%; height: 120%; object-fit: cover;
     filter: blur(44px) saturate(1.45) brightness(.38); pointer-events: none; z-index: 0;
   }
   .media video, .media img:not(.ambient) { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
+  .media[data-kind='visual'] video { animation: cinema-push .58s var(--ease-out) both; }
+  @keyframes cinema-push { from { transform: scale(1.06); } to { transform: none; } }
   .kenburns { animation: kb 14s ease-out both; }
-  @keyframes kb { from { transform: scale(1); } to { transform: scale(1.1); } }
+  @keyframes kb { from { transform: scale(1.04); } to { transform: scale(1.13); } }
   .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255,255,255,.12); z-index: 3; }
   .ask {
     position: absolute; top: 4.2rem; left: 50%; transform: translateX(-50%); z-index: 3; font-family: var(--font-display);
     background: rgba(10, 4, 24, .68); border: 1px solid var(--border-gold); backdrop-filter: blur(10px);
     padding: .32em 1.15em; border-radius: 999px; color: var(--gold-2); font-size: 1.25rem;
     box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
+    animation: fadeup .4s .2s both;
   }
   .sello { position: absolute; top: 4.5rem; right: 1.5rem; z-index: 3; }
-  .question { font-family: var(--font-display); font-size: 2rem; color: var(--gold-2); margin: 0; text-shadow: 0 4px 18px rgba(0, 0, 0, .5); }
+  .question { font-family: var(--font-display); font-size: 2rem; color: var(--gold-2); margin: 0; text-shadow: 0 4px 18px rgba(0, 0, 0, .5); animation: fadeup .45s .18s both; }
 
-  /* Escenario musical (vinilo misterioso + ecualizador + progreso circular) */
+  /* Vuelo FLIP Shared-Element de la bola (centro → esquina y esquina → revelado) */
+  :global(.flipping) {
+    will-change: transform;
+    animation: ball-flip .56s cubic-bezier(.22, 1.12, .36, 1) both;
+  }
+  @keyframes ball-flip {
+    from { transform: translate(var(--flip-dx, 0px), var(--flip-dy, 0px)) scale(var(--flip-scale, 1)); }
+    to { transform: none; }
+  }
+
+  /* Escenario musical: el vinilo nace expandiéndose desde el mismo círculo central de la bola */
   .audio-stage {
     position: relative; z-index: 1; display: grid; justify-items: center; gap: 1.3rem;
     padding-bottom: calc(var(--fila-h) * .35);
   }
-  .vinyl-wrap { position: relative; width: min(300px, 34vh); height: min(300px, 34vh); display: grid; place-items: center; }
+  .vinyl-wrap {
+    position: relative; width: min(300px, 34vh); height: min(300px, 34vh); display: grid; place-items: center;
+    animation: vinyl-birth .58s var(--ease-spring) both;
+  }
+  @keyframes vinyl-birth {
+    0% { transform: scale(.52) rotate(-32deg); opacity: .2; }
+    100% { transform: none; opacity: 1; }
+  }
   .ring { position: absolute; inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); transform: rotate(-90deg); }
   .ring circle { fill: none; stroke-width: 3.5; }
   .ring .track { stroke: rgba(255, 255, 255, .12); }
@@ -1130,15 +1209,22 @@
   .vinyl .label span { font-family: var(--font-display); font-size: clamp(2rem, 5vh, 3.4rem); color: #241040; line-height: 1; }
   @keyframes vinyl-spin { to { transform: rotate(360deg); } }
 
-  /* Tarjeta editorial para citas / textos */
+  /* Tarjeta editorial para citas / textos con barrido dorado de apertura */
   .quote-stage {
     position: relative; z-index: 1; width: min(920px, 84%); padding: clamp(2rem, 5vh, 3.8rem) clamp(2rem, 5vw, 4rem);
-    border-radius: 28px;
+    border-radius: 28px; overflow: hidden;
     background: linear-gradient(155deg, rgba(44, 15, 76, .88), rgba(14, 6, 30, .94));
     border: 1px solid var(--border-gold);
     box-shadow: 0 24px 70px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 235, 170, .25);
-    animation: fadeup .55s var(--ease-out) both;
+    animation: quote-unfold .54s var(--ease-out) both;
   }
+  .quote-stage::after {
+    content: ''; position: absolute; inset: -30%; pointer-events: none;
+    background: linear-gradient(115deg, transparent 38%, rgba(255, 229, 153, .22) 50%, transparent 62%);
+    animation: sheen .85s .15s var(--ease-out) both;
+  }
+  @keyframes quote-unfold { from { opacity: 0; transform: scale(.86) translateY(14px); } to { opacity: 1; transform: none; } }
+  @keyframes sheen { from { transform: translateX(-85%); } to { transform: translateX(85%); } }
   .qmark {
     position: absolute; left: 1.4rem; top: -.35rem; font-family: Georgia, serif; font-size: 6rem; line-height: 1;
     color: rgba(247, 201, 72, .22); pointer-events: none;
@@ -1147,13 +1233,19 @@
     margin: 0; font-size: clamp(1.7rem, 4vw, 3.4rem); line-height: 1.28; text-align: center; color: var(--gold-2);
     font-weight: 600; text-wrap: balance;
   }
-  .eq { display: flex; gap: 10px; align-items: flex-end; height: min(86px, 11vh); }
+  .eq { display: flex; gap: 10px; align-items: flex-end; height: min(86px, 11vh); animation: fadeup .45s .14s both; }
   .eq span {
     width: 14px; border-radius: 999px; background: linear-gradient(0deg, var(--pink), var(--gold));
     animation: eq .82s ease-in-out infinite alternate; animation-delay: calc(var(--i) * -.13s); height: 20%;
   }
   .paused .eq span,
   .paused .vinyl,
+  .paused .vinyl-wrap,
+  .paused .media,
+  .paused .iris-ring,
+  .paused .quote-stage,
+  .paused .quote-stage::after,
+  .paused :global(.flipping),
   .paused .kenburns,
   .paused .count,
   .paused :global(.salida),
@@ -1161,8 +1253,10 @@
   @keyframes eq { to { height: 100%; } }
   .floating { position: absolute; bottom: 2rem; z-index: 3; }
 
-  .reveal { animation: reveal-in .5s var(--ease-out) both; }
-  @keyframes reveal-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+  .reveal { animation: reveal-in .46s var(--ease-out) both; }
+  @keyframes reveal-in { from { opacity: 0; } to { opacity: 1; } }
+  .frame-in { animation: frame-in .55s var(--ease-spring) both; }
+  @keyframes frame-in { from { opacity: 0; transform: scale(.82) translateY(20px); } to { opacity: 1; transform: none; } }
   .reveal .title { max-width: min(62vw, 780px); text-wrap: balance; font-size: clamp(2rem, 4.4vw, 3.5rem); margin: .4rem 0 0; color: var(--text); animation: fadeup .55s .22s both; }
   .disco, .reveal-frame { position: relative; margin: 0 42px 24px 0; }
   .disco img {
@@ -1302,7 +1396,9 @@
   @keyframes foco { from { opacity: .55; } to { opacity: 1; } }
   @keyframes latido { 50% { transform: scale(1.07); } }
   @media (prefers-reduced-motion: reduce) {
-    .foco, .auna, .vinyl, .stage::before, .media, .reveal { animation: none; }
+    .foco, .auna, .vinyl, .vinyl-wrap, .stage::before, .reveal, .frame-in, .quote-stage, .quote-stage::after, .media[data-kind='visual'] video, :global(.flipping) { animation: none; }
+    .iris-ring { display: none; }
+    .media { animation: reveal-in .18s ease-out both; }
     .fila, .sitio { transition: none; }
   }
 
