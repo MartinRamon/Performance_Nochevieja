@@ -121,7 +121,7 @@
         <button type="button" class="secondary small" onclick={() => applyPreset(p.values)}>{p.label}</button>
       {/each}
     </div>
-    <p class="hint est">Duración estimada (hasta bingo ≈80 %): <strong>{formatSeconds(Math.round(estTotalS * 0.8))}</strong> · 90 bolas: {formatSeconds(estTotalS)}</p>
+    <p class="hint est">Duración estimada (hasta bingo ≈80 %): <strong>{formatSeconds(Math.round(estTotalS * 0.8))}</strong> · {TOTAL_BALLS} bolas: {formatSeconds(estTotalS)}</p>
 
     {#each fields as [k, label, min, max] (k)}
       <label for={k}>{label}</label>

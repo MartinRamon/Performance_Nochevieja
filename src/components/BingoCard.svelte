@@ -87,9 +87,9 @@
   .num { font-family: var(--font-display); color: #fff; background: linear-gradient(135deg, #8e2269, #631348); border-radius: 999px; padding: .12em .72em; font-size: .88rem; flex: none; }
   .grid { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 3px; }
   .cell {
-    all: unset; position: relative; aspect-ratio: 1 / 1.14; display: grid; place-items: center; text-align: center;
-    background: #fff; border: 2px solid #e6c56a; border-radius: 8px; overflow: hidden;
-    font-family: var(--font-display); font-size: clamp(.95rem, 4.6vw, 1.7rem); line-height: 1; color: #2a1236;
+    all: unset; position: relative; aspect-ratio: 1 / 1.02; display: grid; place-items: center; text-align: center;
+    background: #fff; border: 2px solid #e6c56a; border-radius: 10px; overflow: hidden;
+    font-family: var(--font-display); font-size: clamp(1.15rem, 6vw, 2rem); line-height: 1; color: #2a1236;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent;
     transition: transform .1s var(--ease-out), border-color .18s, background .18s, box-shadow .18s;
   }
@@ -127,9 +127,9 @@
   /* Con tótem: el número sube y el tótem se estampa debajo, sin taparlo. Medidas relativas al cartón. */
   .card.screen .grid { container-type: inline-size; }
   .cell.marked.sellada { background: var(--fondo); color: #2a1236; }
-  .sellada .n { align-self: start; margin-top: 1%; font-size: clamp(.8rem, 3.8vw, 1.3rem); }
+  .sellada .n { align-self: start; margin-top: 2%; font-size: clamp(.9rem, 4.5vw, 1.45rem); }
   /* Con @supports: si van seguidas, el compactador elimina la medida para navegadores sin cqw (Safari < 16) */
-  @supports (width: 1cqw) { .sellada .n { font-size: 4.3cqw; } }
+  @supports (width: 1cqw) { .sellada .n { font-size: 6cqw; } }
   .totem { position: absolute; left: 6%; right: 6%; bottom: 4%; height: 56%; z-index: 1; transform: rotate(var(--giro)); animation: sello .28s cubic-bezier(.3, 1.5, .5, 1); }
   @keyframes sello { from { transform: rotate(var(--giro)) scale(2.2); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .stamp, .totem, .cthumb { animation: none; } }

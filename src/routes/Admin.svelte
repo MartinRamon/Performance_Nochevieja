@@ -1,5 +1,6 @@
 <script lang="ts">
   import { backend } from '../lib/backend';
+  import { TOTAL_BALLS } from '../lib/cards';
   import { href, navigate } from '../lib/router.svelte';
   import type { BingoEvent, Item } from '../lib/types';
   import Config from './admin/Config.svelte';
@@ -133,7 +134,7 @@
     <section class="mission card-panel" aria-label="Estado de la preparación">
       <a class="mstep" class:done={approvedCount > 0 && pending === 0} href={href(['admin', event.slug, 'moderacion'])}>
         <span class="mdot">{approvedCount > 0 && pending === 0 ? '✓' : '1'}</span>
-        <span><strong>Contenido</strong><small>{approvedCount}/90 aprobados{pending ? ` · ${pending} pend.` : ''}</small></span>
+        <span><strong>Contenido</strong><small>{approvedCount}/{TOTAL_BALLS} aprobados{pending ? ` · ${pending} pend.` : ''}</small></span>
       </a>
       <a class="mstep" class:done={event.frozen} href={href(['admin', event.slug, 'cartones'])}>
         <span class="mdot">{event.frozen ? '✓' : '2'}</span>

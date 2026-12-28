@@ -119,17 +119,17 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     await tv.waitForSelector('.start');
     await tv.click('.start', { force: true }); // late: nunca está «quieto»
     await tv.waitForSelector('.count, .sale');
-    // Orden a medida: primero el contenido y luego lo necesario para que Ana cante bingo en la bola 60.
+    // Orden a medida: primero el contenido y luego lo necesario para que Ana cante bingo en la bola 40.
     const nAna = await numeros(m1), nLuis = await numeros(m2);
     const preparar = (index, extra = {}) => tv.evaluate(({ clave, c, nAna, nLuis, index, extra }) => {
       const g = JSON.parse(localStorage.getItem(clave));
       const ultima = nAna.find((n) => !c.includes(n) && !nLuis.includes(n));
       const usados = new Set([...c, ...nAna]);
-      const resto = Array.from({ length: 90 }, (_, i) => i + 1).filter((n) => !usados.has(n));
+      const resto = Array.from({ length: 50 }, (_, i) => i + 1).filter((n) => !usados.has(n));
       const luisNo = resto.filter((n) => !nLuis.includes(n)), luisSi = resto.filter((n) => nLuis.includes(n));
       // A Luis no le sale ninguno en una racha larga: será el gafe
       const antes = [...c, ...nAna.filter((n) => n !== ultima && !c.includes(n)), ...luisNo, ...luisSi].filter((n) => n !== ultima);
-      g.order = [...antes.slice(0, 59), ultima, ...antes.slice(59)];
+      g.order = [...antes.slice(0, 39), ultima, ...antes.slice(39)];
       Object.assign(g, { index }, extra);
       localStorage.setItem(clave, JSON.stringify(g));
       return g.order;
@@ -164,14 +164,14 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     const toques = await tv.evaluate((c) => JSON.parse(localStorage.getItem(c)).toques, clave);
     check(toques[ana] === 14 && toques[luis] === 7, `los toques quedan contados para el premio (${JSON.stringify(toques)})`);
 
-    // ---- Bingo de Ana en la bola 60 ----
-    await preparar(59, { lineWinners: [luis], lineAt: 20 });
+    // ---- Bingo de Ana en la bola 40 ----
+    await preparar(39, { lineWinners: [luis], lineAt: 16 });
     await tv.reload();
     await tv.click('.start', { force: true }); // late: nunca está «quieto»
-    await tv.waitForSelector('.board .cell.on >> nth=59', { timeout: 15000 });
+    await tv.waitForSelector('.board .cell.on >> nth=39', { timeout: 15000 });
     await m1.click('.shout-btns button:has-text("¡BINGO!")');
     await tv.waitForSelector('.vcard .cell.marked');
-    check(await tv.locator('.vcard [data-totem="anis"]').count() === 15, 'la comprobación en la TV muestra el cartón sellado con su tótem');
+    check(await tv.locator('.vcard [data-totem="anis"]').count() === 12, 'la comprobación en la TV muestra el cartón sellado con su tótem');
     await sleep(500); await shot(tv, '2b-comprobacion');
     await tv.click('button:has-text("Dar bingo por bueno")');
     await tv.waitForSelector('.winners');

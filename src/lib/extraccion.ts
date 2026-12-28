@@ -11,7 +11,7 @@ export const ENTRADAS: Entrada[] = ['salto', 'rueda', 'zoom'];
 /** Números con cinemática propia (ilustración original, sin reproducir emisiones de TV). */
 export type Especial = 'uvas' | 'bonita' | 'patitos' | 'seVa' | 'llega' | 'nochevieja' | 'arribaAbajo' | 'abuelo';
 export const ESPECIALES: Record<number, Especial> = {
-  12: 'uvas', 15: 'bonita', 22: 'patitos', 26: 'seVa', 27: 'llega', 31: 'nochevieja', 69: 'arribaAbajo', 90: 'abuelo',
+  12: 'uvas', 15: 'bonita', 22: 'patitos', 26: 'seVa', 27: 'llega', 31: 'nochevieja', 50: 'abuelo',
 };
 
 /**

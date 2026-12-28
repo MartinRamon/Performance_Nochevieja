@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { fade, fly } from 'svelte/transition';
   import { backend } from '../lib/backend';
-  import { COLS, ROWS, TOTAL_BALLS, generateCards, type Card } from '../lib/cards';
+  import { COLS, NUMBERS_PER_CARD, NUMBERS_PER_ROW, ROWS, TOTAL_BALLS, generateCards, type Card } from '../lib/cards';
   import { burst } from '../lib/fx';
   import { LivePlayer, REACCIONES, type CantoKind, type LiveState, type LiveStatus } from '../lib/live';
   import { diagnoseShout, type ShoutCheck } from '../lib/playerCheck';
@@ -75,8 +75,8 @@
   const rowCounts = $derived(card
     ? card.grid.map((row, r) => row.reduce<number>((acc, n, c) => acc + (n != null && marks[r]?.[c] ? 1 : 0), 0))
     : []);
-  const myRows = $derived(rowCounts.flatMap((n, r) => (n === 5 ? [r] : [])));
-  const almostRows = $derived(rowCounts.flatMap((n, r) => (n === 4 ? [r] : [])));
+  const myRows = $derived(rowCounts.flatMap((n, r) => (n === NUMBERS_PER_ROW ? [r] : [])));
+  const almostRows = $derived(rowCounts.flatMap((n, r) => (n === NUMBERS_PER_ROW - 1 ? [r] : [])));
   const markedTotal = $derived(rowCounts.reduce((a, b) => a + b, 0));
   const pickedDef = $derived(totemDef(pickTotem));
 
@@ -338,7 +338,7 @@
                   {#if status && status.level > 0}
                     <span class="chip evo-chip">Nv.{status.level} · {evoStage(status.level).label}</span>
                   {/if}
-                  <span class="chip">{markedTotal}/15</span>
+                  <span class="chip">{markedTotal}/{NUMBERS_PER_CARD}</span>
                 </div>
               </div>
               <span class="hint">{tapHint || (liveStatus === 'online' ? 'Tócalo para animar en la pantalla grande.' : 'Toca cada número al salir.')}</span>
@@ -348,7 +348,7 @@
         {:else if token}
           <div class="row" style="margin-bottom:.6rem">
             <button type="button" class="secondary small" onclick={() => { pickTotem = null; changing = true; }}>Elegir tótem</button>
-            <span class="chip">{markedTotal}/15 marcados</span>
+            <span class="chip">{markedTotal}/{NUMBERS_PER_CARD} marcados</span>
           </div>
         {/if}
 
@@ -373,7 +373,7 @@
           <span class="hint grow">
             {#if myRows.length}✓ {myRows.length} {myRows.length === 1 ? 'fila completa' : 'filas completas'}
             {:else if almostRows.length}🔥 ¡A un número de fila!
-            {:else}Línea: 1 fila · Bingo: los 15 números{/if}
+            {:else}Línea: 1 fila · Bingo: los {NUMBERS_PER_CARD} números{/if}
           </span>
           <button type="button" class="secondary small" disabled={!markedTotal} onclick={clearMarks}>Borrar marcas</button>
         </p>

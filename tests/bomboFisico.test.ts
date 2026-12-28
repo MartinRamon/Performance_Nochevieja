@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { BomboFisico, PASO, RADIO, TUBO, puntoTubo } from '../src/lib/bomboFisico';
+import { TOTAL_BALLS } from '../src/lib/cards';
 import { cyrb128, sfc32 } from '../src/lib/rng';
 
-const todas = () => Array.from({ length: 90 }, (_, i) => i + 1);
+const todas = () => Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1);
 const nuevo = (nums = todas()) => new BomboFisico(nums, { rng: sfc32(...cyrb128('bombo')) });
 const avanza = (b: BomboFisico, ms: number) => { for (let t = 0; t < ms; t += PASO) b.avanzar(PASO); };
 
@@ -11,7 +12,7 @@ describe('bombo físico', () => {
     const b = nuevo();
     avanza(b, 2000);
     const v = b.vista();
-    expect(v).toHaveLength(90);
+    expect(v).toHaveLength(TOTAL_BALLS);
     expect(v.every((p) => p.y > -RADIO * 0.2)).toBe(true);
     expect(Math.max(...v.map((p) => Math.hypot(p.x, p.y)))).toBeLessThan(RADIO);
   });
@@ -33,7 +34,7 @@ describe('bombo físico', () => {
     const b = nuevo();
     b.modo = 'mezcla';
     avanza(b, 1000);
-    for (const n of [15, 1, 90, 45]) {
+    for (const n of [15, 1, 50, 31]) {
       let t = 0, salio = -1;
       b.extraer(n, (x) => { expect(x).toBe(n); salio = t; });
       expect(b.extrayendo).toBe(n);
@@ -43,7 +44,7 @@ describe('bombo físico', () => {
       expect(b.vista().some((p) => p.n === n)).toBe(false);
       expect(b.extrayendo).toBe(null);
     }
-    expect(b.cuantas).toBe(86);
+    expect(b.cuantas).toBe(TOTAL_BALLS - 4);
   });
 
   it('una bola que ya no está sale al momento', () => {
@@ -66,15 +67,15 @@ describe('bombo físico', () => {
     expect(b.vista().some((p) => p.n === 15)).toBe(false);
     avanza(b, 2000);
     expect(salio).toBe(false);
-    expect(b.cuantas).toBe(89);
+    expect(b.cuantas).toBe(TOTAL_BALLS - 1);
   });
 
   it('se sincroniza con las bolas que quedan (p. ej., al reanudar una partida)', () => {
     const b = nuevo();
     b.sincronizar(todas().filter((n) => n % 2));
-    expect(b.cuantas).toBe(45);
+    expect(b.cuantas).toBe(25);
     b.sincronizar([...todas().filter((n) => n % 2), 2]);
-    expect(b.cuantas).toBe(46);
+    expect(b.cuantas).toBe(26);
     avanza(b, 1500);
     expect(b.vista().every((p) => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.hypot(p.x, p.y) < RADIO)).toBe(true);
   });

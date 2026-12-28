@@ -29,8 +29,8 @@ describe('diagnoseShout (pre-comprobación de canto en móvil)', () => {
   it('detecta cuando aún no hay bingo oficial', () => {
     const all = card.grid.flat().filter((n): n is number => n != null);
     const marks = card.grid.map((row) => row.map((n) => n != null));
-    const d = diagnoseShout(card, marks, all.slice(0, 14), 'bingo');
+    const d = diagnoseShout(card, marks, all.slice(0, all.length - 1), 'bingo');
     expect(d.official).toBe(false);
-    expect(d.notDrawn).toEqual([all[14]]);
+    expect(d.notDrawn).toEqual([all[all.length - 1]]);
   });
 });

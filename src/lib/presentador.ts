@@ -8,7 +8,7 @@
 export const APODOS: Record<number, string> = {
   1: 'el galán', 10: 'la rosa', 12: 'las uvas', 13: 'la mala pata', 14: 'la cerveza', 15: 'la niña bonita',
   22: 'los dos patitos', 25: 'Navidad', 26: 'el que se va', 27: 'el que llega', 31: 'Nochevieja',
-  33: 'la edad de Cristo', 55: 'los civiles', 69: 'arriba y abajo', 75: 'besos', 90: 'el abuelo',
+  33: 'la edad de Cristo', 50: 'el abuelo',
 };
 
 export type Disparador =
@@ -64,7 +64,7 @@ export const FRASES: Frase[] = [
   { id: 'una2', on: 'aUna', t: '¡{k} a una! Aquí no respira nadie.', gesto: 'sorpresa' },
 
   { id: 'seq1', on: 'sequia', t: '¿Pero aquí nadie juega o qué?', gesto: 'sorpresa' },
-  { id: 'seq2', on: 'sequia', t: 'Treinta bolas y ni una línea. Qué nivel.' },
+  { id: 'seq2', on: 'sequia', t: 'Veinte bolas y ni una línea. Qué nivel.' },
 
   // Premios: pueden ir a varias personas a la vez («Ana y Luis»), así que evitan concordar con el nombre.
   { id: 'pre1', on: 'premios', t: '¡Que nadie se vaya! Quedan los premios que nadie ha pedido.', gesto: 'senala' },

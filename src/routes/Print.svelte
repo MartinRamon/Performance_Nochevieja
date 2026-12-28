@@ -22,7 +22,7 @@
 </script>
 
 <div class="toolbar no-print">
-  <span>{cards.length} cartones · 6 por hoja A4 (una serie completa si el rango empieza en 1, 7, 13…)</span>
+  <span>{cards.length} cartones · 6 por hoja A4 (series de 5 cartones si el rango empieza en 1, 6, 11…)</span>
   <button onclick={() => window.print()}>🖨️ Imprimir / Guardar PDF</button>
 </div>
 {#if error}<p class="error no-print">{error}</p>{/if}

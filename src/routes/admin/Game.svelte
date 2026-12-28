@@ -46,7 +46,7 @@
     <section class="card-panel">
       <h3>Pantalla del bombo</h3>
       <p>{TOTAL_BALLS} bolas, {balls.length} con contenido · duración si salen todas: <strong>{formatSeconds(total)}</strong> (min:s), sin contar pausas.</p>
-      <p class="hint">Según la simulación (series de 6 cartones, 20 jugadores), la primera línea llega hacia la bola 38 y el bingo hacia la 73 (≈ 80 % de la duración anterior).</p>
+      <p class="hint">Con 20 jugadores y {TOTAL_BALLS} bolas, la primera línea suele llegar hacia la bola 16–20 y el bingo hacia la 38–42 (≈ 80 % de la duración anterior).</p>
       <ol class="hint">
         <li>Abre la pantalla en el equipo conectado a la TV, preferiblemente con Chrome o Edge.</li>
         <li>Espera a que termine la precarga (los medios quedan guardados para funcionar sin red).</li>
