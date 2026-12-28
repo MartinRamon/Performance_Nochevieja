@@ -84,6 +84,21 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     await m2.setViewportSize({ width: 390, height: 844 });
     const luis = await pedir(m2, 'Luis', 'Campanada');
     check(ana !== luis, `dos jugadores: cartones nº ${ana} y nº ${luis}`);
+    // La marca del cartón es el tótem, y el número se sigue leyendo
+    const casillas = m1.locator('.card .cell:not(.empty)');
+    for (const k of [0, 4, 7, 12]) await casillas.nth(k).click();
+    check(await m1.locator('.cell.marked [data-totem="uva"]').count() === 4, 'los números marcados se sellan con el tótem del jugador');
+    await sleep(400);
+    const pisa = await m1.evaluate(() => [...document.querySelectorAll('.cell.sellada')].map((c) => {
+      const r = document.createRange(); r.selectNodeContents(c.querySelector('.n'));
+      const n = r.getBoundingClientRect(), t = c.querySelector('.totem svg').getBoundingClientRect(), k = c.getBoundingClientRect();
+      const base = n.top + n.height * 0.86; // pie de las cifras dentro de su línea
+      return { alto: n.height, dentro: n.left >= k.left && n.right <= k.right && t.bottom <= k.bottom + 3, solape: base - t.top };
+    }));
+    check(pisa.every((x) => x.dentro && x.solape < 1 && x.alto >= 13), `el número marcado se lee entero sobre el tótem (${Math.round(pisa[0].alto)} px)`);
+    await shot(m1, '0-carton');
+    await casillas.nth(4).click();
+    check(await m1.locator('.cell.marked').count() === 3, 'y se puede quitar la marca');
     const reac = (p, i) => p.locator('.emojis button').nth(i);
     check(await reac(m1, 0).isDisabled(), 'antes de empezar no se puede reaccionar');
 
@@ -143,6 +158,9 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     await tv.click('.start', { force: true }); // late: nunca está «quieto»
     await tv.waitForSelector('.board .cell.on >> nth=59', { timeout: 15000 });
     await m1.click('.shout-btns button:has-text("¡BINGO!")');
+    await tv.waitForSelector('.vcard .cell.marked');
+    check(await tv.locator('.vcard [data-totem="uva"]').count() === 15, 'la comprobación en la TV muestra el cartón sellado con su tótem');
+    await sleep(500); await shot(tv, '2b-comprobacion');
     await tv.click('button:has-text("Dar bingo por bueno")');
     await tv.waitForSelector('.winners');
     check(await tv.locator('.winners').innerText().then((t) => t.includes(String(ana))), 'bingo dado a Ana');

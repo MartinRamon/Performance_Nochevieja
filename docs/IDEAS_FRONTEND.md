@@ -272,7 +272,7 @@ Para que quien juega en papel tenga tótem: el organizador se lo asigna desde el
 | Fase | Contenido | Estado |
 |---|---|---|
 | 1 | Extracciones: bombo de aire con física, entradas que se alternan y cinemáticas de números especiales (§4) | Implementada |
-| 2 | Tótems nuevos (catálogo por definir: no se usarán los actuales) con efectos mayores, asignación a cartón con un minitótem como marca, tótem evolutivo (§6.6) y reacciones flotantes (§6.4) | Reacciones implementadas; el resto, pendiente de definir los tótems |
+| 2 | Tótems nuevos (catálogo por definir: no se usarán los actuales) con efectos mayores, asignación a cartón con un minitótem como marca, tótem evolutivo (§6.6) y reacciones flotantes (§6.4) | Reacciones y minitótem implementados; el resto, pendiente de definir los tótems |
 | 3 | Premios de la partida (§6.5) | Implementada |
 
 Fuera de este plan: quiniela, mal de ojo y la pausa de medianoche (la partida no coincidirá con las 00:00). La voz del presentador se decidirá más adelante (probablemente un clon de voz con ElevenLabs, que exige el consentimiento de la persona clonada: §3.2).

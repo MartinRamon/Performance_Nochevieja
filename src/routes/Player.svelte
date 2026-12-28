@@ -179,7 +179,7 @@
       <label for="pn">Tu nombre</label>
       <input id="pn" bind:value={name} maxlength="40" placeholder="Para que el organizador sepa de quién es" />
       <TotemPicker bind:value={pickTotem} />
-      <p class="hint">Saldrá en la pantalla grande y cambiará según cómo te vaya la partida.</p>
+      <p class="hint">Saldrá en la pantalla grande, cambiará según cómo te vaya y será tu marca en el cartón.</p>
       <div class="row" style="margin-top:1rem"><button type="submit" disabled={busy || !pickTotem}>{busy ? 'Asignando…' : pickTotem ? 'Dame un cartón' : 'Elige un tótem'}</button></div>
     </form>
   {:else if card}
@@ -209,7 +209,7 @@
         {/each}
       </div>
     </div>
-    <BingoCard number={number} grid={card.grid} series={card.series} marked={marks} winningRows={myRows} eventName={ev.name} interactive onToggle={toggle} />
+    <BingoCard number={number} grid={card.grid} series={card.series} marked={marks} winningRows={myRows} eventName={ev.name} {totem} interactive onToggle={toggle} />
     <p class="live hint" class:on={liveStatus === 'online'}>
       {#if liveStatus === 'online'}
         📡 Conectado al bombo{#if liveState?.drawn.length}{` · han salido ${liveState.drawn.length} · última: `}<strong>{lastBall}</strong>{/if}

@@ -817,7 +817,7 @@
         {#if vRow}<span class="chip">{vRow.channel === 'impreso' ? '🖨️ Impreso' : vRow.channel === 'digital' ? `📱 ${vRow.player_name ?? 'Digital'}` : 'Sin asignar'}</span>{/if}
       </div>
       {#if vCard && vCheck}
-        <div class="vcard"><BingoCard number={vCard.number} grid={vCard.grid} series={vCard.series} marked={vCheck.marked} winningRows={vCheck.completeRows} eventName={event?.name} highlight={currentBall} /></div>
+        <div class="vcard"><BingoCard number={vCard.number} grid={vCard.grid} series={vCard.series} marked={vCheck.marked} winningRows={vCheck.completeRows} eventName={event?.name} highlight={currentBall} totem={vRow?.totem} /></div>
         {#if playingFor === 'LÍNEA'}
           {#if vCheck.line}
             <p class="ok big-msg">✓ Línea correcta (fila {vCheck.completeRows.map((r) => r + 1).join(', ')})</p>

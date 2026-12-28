@@ -1,5 +1,7 @@
 <script lang="ts">
   import { COLS, type Cell } from '../lib/cards';
+  import { totemDef } from '../lib/totems';
+  import Personaje from './Personaje.svelte';
 
   interface Props {
     number: number;
@@ -13,11 +15,16 @@
     variant?: 'screen' | 'print';
     /** Número recién cantado, para resaltarlo (verificación en el bombo). */
     highlight?: number | null;
+    /** Tótem del jugador: los números marcados se sellan con él. Sin tótem, marca redonda. */
+    totem?: string | null;
   }
   let {
     number, grid, series, marked = [], winningRows = [], eventName = '', interactive = false, onToggle,
-    variant = 'screen', highlight = null,
+    variant = 'screen', highlight = null, totem = null,
   }: Props = $props();
+  const sello = $derived(totemDef(totem));
+  /** Cada sello queda un poco torcido, como puesto a mano; siempre igual para el mismo número. */
+  const giro = (n: number) => ((n * 37) % 17) - 8;
 </script>
 
 <div class="card {variant}">
@@ -36,6 +43,8 @@
             type="button"
             class="cell"
             class:marked={marked[r]?.[c]}
+            class:sellada={marked[r]?.[c] && sello}
+            style:--fondo={marked[r]?.[c] ? sello?.bg : null}
             class:win={winningRows.includes(r)}
             class:hl={highlight === n}
             disabled={!interactive}
@@ -44,7 +53,9 @@
             aria-label={`Número ${n}`}
           >
             <span class="n">{n}</span>
-            {#if marked[r]?.[c]}<span class="stamp" aria-hidden="true"></span>{/if}
+            {#if marked[r]?.[c] && sello}
+              <span class="totem" data-totem={sello.id} style="--giro:{giro(n)}deg" aria-hidden="true"><Personaje id={sello.id} mini /></span>
+            {:else if marked[r]?.[c]}<span class="stamp" aria-hidden="true"></span>{/if}
           </button>
         {/if}
       {/each}
@@ -85,6 +96,14 @@
     animation: stamp .25s ease-out;
   }
   @keyframes stamp { from { transform: scale(1.8); opacity: 0; } }
+
+  /* Con tótem: el número sube y el tótem se estampa debajo, sin taparlo. Medidas relativas al cartón. */
+  .card.screen .grid { container-type: inline-size; }
+  .cell.marked.sellada { background: var(--fondo); color: #2a1236; }
+  .sellada .n { align-self: start; margin-top: 1%; font-size: clamp(.8rem, 3.8vw, 1.3rem); font-size: 4.3cqw; }
+  .totem { position: absolute; left: 6%; right: 6%; bottom: 4%; height: 56%; transform: rotate(var(--giro)); animation: sello .28s cubic-bezier(.3, 1.5, .5, 1); }
+  @keyframes sello { from { transform: rotate(var(--giro)) scale(2.2); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .stamp, .totem { animation: none; } }
 
   .card.print { box-shadow: none; border: 2px solid #7a1f5c; background: #fff; break-inside: avoid; padding: 1.5mm; border-radius: 3mm; }
   .card.print header { padding: 0 1mm 1mm; }
