@@ -11,12 +11,21 @@
   import { ACCIONES, Actor, type Accion, type Punto } from '../lib/actuacion';
   import { Escena } from '../lib/presentadorEscena';
   import { bocaDeAudio, vocesEs } from '../lib/voz';
-  import { cargarConfig, guardarConfig, type ConfigPresentador } from '../lib/presentadorConfig';
+  import { cargarConfig, elevenConfigDe, guardarConfig, type ConfigPresentador } from '../lib/presentadorConfig';
+  import {
+    contarCacheEleven, frasesPrecarga, limpiarCacheEleven, listarVocesEleven, sintetizarEleven, type ElevenVoice,
+  } from '../lib/elevenlabs';
+  import { showToast } from '../lib/toast.svelte';
 
   let cfg = $state<ConfigPresentador>(cargarConfig());
   let dice = $state<string | null>(null);
   let texto = $state('¡El 15! La niña bonita.');
   let voces = $state<SpeechSynthesisVoice[]>([]);
+  let vocesEleven = $state<ElevenVoice[]>([]);
+  let cargandoVoces = $state(false);
+  let precargando = $state<{ done: number; total: number } | null>(null);
+  let cacheCount = $state(0);
+  let pararPrecarga = false;
   let audioUrl = $state<string | null>(null);
   let audioEl = $state<HTMLAudioElement | null>(null);
   let aviso = $state('');
@@ -24,7 +33,7 @@
 
   const reducido = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const actor = new Actor({ calma: reducido });
-  const escena = new Escena(actor, () => ({ voz: cfg.voz, mudo: cfg.mudo }), (t) => (dice = t));
+  const escena = new Escena(actor, () => cfg, (t) => (dice = t));
 
   // ---- escenario de ensayo ----
   const AMIGOS = [
@@ -127,6 +136,7 @@
   onMount(() => {
     const load = () => (voces = vocesEs());
     load();
+    contarCacheEleven().then((n) => (cacheCount = n));
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener?.('voiceschanged', load);
     ubicar();
     const ro = new ResizeObserver(ubicar);
@@ -138,11 +148,66 @@
     };
   });
   onDestroy(() => {
+    pararPrecarga = true;
     escena.destruir();
     pararAudio?.();
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     timers.forEach(clearTimeout);
   });
+
+  async function cargarVocesEleven() {
+    aviso = '';
+    cargandoVoces = true;
+    try {
+      vocesEleven = await listarVocesEleven(cfg.elevenKey);
+      if (!cfg.elevenVoiceId && vocesEleven.length) cfg.elevenVoiceId = vocesEleven[0].voice_id;
+      showToast(`${vocesEleven.length} voces cargadas de ElevenLabs.`, { tone: 'ok' });
+    } catch (e) {
+      aviso = e instanceof Error ? e.message : String(e);
+    } finally {
+      cargandoVoces = false;
+    }
+  }
+
+  async function precargarVoz() {
+    const elCfg = elevenConfigDe(cfg);
+    if (!elCfg) { aviso = 'Introduce la clave API y un Voice ID de ElevenLabs antes de precargar.'; return; }
+    aviso = '';
+    pararPrecarga = false;
+    const lista = frasesPrecarga();
+    precargando = { done: 0, total: lista.length };
+    let fallos = 0;
+    for (const frase of lista) {
+      if (pararPrecarga) break;
+      try {
+        await sintetizarEleven(frase, elCfg);
+      } catch (e) {
+        fallos++;
+        aviso = e instanceof Error ? e.message : String(e);
+        if (/401|429/.test(aviso)) break;
+      }
+      precargando = { done: (precargando?.done ?? 0) + 1, total: lista.length };
+    }
+    cacheCount = await contarCacheEleven();
+    const hecha = precargando?.done ?? 0;
+    precargando = null;
+    if (!pararPrecarga && fallos === 0) {
+      showToast(`✓ ${hecha} frases precargadas en caché offline.`, { tone: 'ok' });
+    }
+  }
+
+  async function borrarCacheVoz() {
+    const n = await limpiarCacheEleven();
+    cacheCount = 0;
+    showToast(`Caché de voz borrada (${n} frases).`, { tone: 'info' });
+  }
+
+  function borrarClaveEleven() {
+    cfg.elevenKey = '';
+    cfg.proveedor = 'navegador';
+    vocesEleven = [];
+    showToast('Clave de ElevenLabs borrada de este navegador.', { tone: 'info' });
+  }
 
   $effect(() => { guardarConfig($state.snapshot(cfg) as ConfigPresentador); });
 
@@ -217,7 +282,7 @@
         <button class="secondary small" onclick={() => canta('bingo')}>Bingo</button>
         <button class="secondary small" onclick={falsa}>Falsa alarma</button>
         <button class="secondary small" onclick={aUna}>Tres a una</button>
-        <button class="secondary small" onclick={sequia}>Treinta bolas sin línea</button>
+        <button class="secondary small" onclick={sequia}>Veinte bolas sin línea</button>
         <button class="secondary small" onclick={toque}>Toque desde un móvil</button>
       </div>
       <div class="row"><input bind:value={texto} aria-label="Texto" /><button onclick={decirTexto}>Decir</button></div>
@@ -254,13 +319,73 @@
     </fieldset>
 
     <fieldset>
-      <legend>Voz (síntesis del navegador, mientras no haya voz grabada)</legend>
-      <select bind:value={cfg.voz} aria-label="Voz">
-        <option value={null}>Automática (primera local en español)</option>
-        {#each voces as v (v.name)}<option value={v.name}>{v.name} · {v.lang}{v.localService ? ' · local' : ' · en red'}</option>{/each}
-      </select>
-      {#if !voces.length}<p class="hint">Este navegador no ofrece voces en español: la boca se moverá sin sonido.</p>{/if}
-      <p class="hint">Mejor una voz «local»: las de red de Chrome no avisan de cada palabra y la boca se sincroniza peor.</p>
+      <legend>Voz del presentador</legend>
+      <label class="opt"><input type="radio" bind:group={cfg.proveedor} value="navegador" /> Voz del navegador (local, gratuita)</label>
+      <label class="opt"><input type="radio" bind:group={cfg.proveedor} value="elevenlabs" /> ElevenLabs (voz clonada / realista)</label>
+
+      {#if cfg.proveedor === 'elevenlabs'}
+        <div class="el-box">
+          <label for="el-key">API Key de ElevenLabs (solo se guarda en este navegador)</label>
+          <div class="row">
+            <input id="el-key" class="grow" type="password" bind:value={cfg.elevenKey} placeholder="sk_..." autocomplete="off" />
+            <button type="button" class="secondary small" disabled={cargandoVoces || !cfg.elevenKey.trim()} onclick={cargarVocesEleven}>
+              {cargandoVoces ? 'Cargando…' : 'Cargar mis voces'}
+            </button>
+          </div>
+
+          {#if vocesEleven.length}
+            <label for="el-vsel">Elegir voz de tu cuenta</label>
+            <select id="el-vsel" bind:value={cfg.elevenVoiceId}>
+              {#each vocesEleven as v (v.voice_id)}
+                <option value={v.voice_id}>{v.name}{v.category === 'cloned' ? ' · clonada' : ''}</option>
+              {/each}
+            </select>
+          {/if}
+
+          <label for="el-vid">Voice ID</label>
+          <input id="el-vid" bind:value={cfg.elevenVoiceId} placeholder="Pega el Voice ID o cárgalo arriba" autocomplete="off" />
+
+          <label for="el-mod">Modelo</label>
+          <select id="el-mod" bind:value={cfg.elevenModel}>
+            <option value="eleven_flash_v2_5">Flash v2.5 · ultrarrápida y mitad de créditos (recomendada)</option>
+            <option value="eleven_multilingual_v2">Multilingual v2 · máxima expresividad</option>
+          </select>
+
+          <label class="slider-one">
+            Estabilidad ({cfg.elevenStability.toFixed(2)})
+            <input type="range" min="0.15" max="0.85" step="0.05" bind:value={cfg.elevenStability} />
+          </label>
+          <p class="hint">Menor estabilidad = más expresiva y festiva; mayor = más constante. Si falla la red, cae sola a la voz del navegador.</p>
+
+          <div class="row wrap">
+            <button type="button" class="small" disabled={!!precargando || !elevenConfigDe(cfg)} onclick={decirTexto}>▶ Probar frase</button>
+            {#if precargando}
+              <button type="button" class="secondary small" onclick={() => (pararPrecarga = true)}>Detener ({precargando.done}/{precargando.total})</button>
+            {:else}
+              <button type="button" class="secondary small" disabled={!elevenConfigDe(cfg)} onclick={precargarVoz}>Precargar {TOTAL_BALLS} bolas y frases fijas</button>
+            {/if}
+            {#if cacheCount > 0}
+              <button type="button" class="secondary small" disabled={!!precargando} onclick={borrarCacheVoz}>Borrar caché ({cacheCount})</button>
+            {/if}
+            {#if cfg.elevenKey}
+              <button type="button" class="danger small" onclick={borrarClaveEleven}>Borrar clave</button>
+            {/if}
+          </div>
+
+          {#if precargando}
+            <div class="pbar"><div style="width:{(precargando.done / precargando.total) * 100}%"></div></div>
+          {/if}
+          <p class="hint">En caché offline: <strong>{cacheCount}</strong> {cacheCount === 1 ? 'frase' : 'frases'}. Precargar antes de la fiesta garantiza latencia 0 ms y funciona sin Wi-Fi.</p>
+        </div>
+      {:else}
+        <select bind:value={cfg.voz} aria-label="Voz">
+          <option value={null}>Automática (primera local en español)</option>
+          {#each voces as v (v.name)}<option value={v.name}>{v.name} · {v.lang}{v.localService ? ' · local' : ' · en red'}</option>{/each}
+        </select>
+        {#if !voces.length}<p class="hint">Este navegador no ofrece voces en español: la boca se moverá sin sonido.</p>{/if}
+        <p class="hint">Mejor una voz «local»: las de red de Chrome no avisan de cada palabra y la boca se sincroniza peor.</p>
+      {/if}
+
       <label class="opt"><input type="checkbox" bind:checked={cfg.mudo} /> Sin sonido (solo bocadillo y boca)</label>
       <label for="aud">Voz grabada (prueba de boca por volumen)</label>
       <input id="aud" type="file" accept="audio/*" onchange={subirAudio} />
@@ -293,6 +418,14 @@
   .opt input { width: auto; }
   .sliders { display: grid; gap: .3rem; }
   .sliders label { display: grid; grid-template-columns: 9.5rem 1fr; align-items: center; margin: 0; font-size: .9rem; }
+  .el-box {
+    display: grid; gap: .45rem; padding: .75rem .85rem; border-radius: 12px; margin: .25rem 0;
+    background: rgba(247, 201, 72, .06); border: 1px solid var(--border-gold);
+  }
+  .el-box label { margin: .25rem 0 0; font-size: .88rem; }
+  .slider-one { display: grid; grid-template-columns: 9.5rem 1fr; align-items: center; gap: .5rem; }
+  .pbar { height: 8px; border-radius: 999px; background: var(--surface-strong); overflow: hidden; }
+  .pbar div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--pink)); transition: width .2s; }
   .wrap { flex-wrap: wrap; gap: .4rem; }
   summary { cursor: pointer; font-weight: 600; margin: .3rem 0; }
   @media (max-width: 800px) { .lab { grid-template-columns: 1fr; } .escenario { position: relative; height: 70vh; } }
