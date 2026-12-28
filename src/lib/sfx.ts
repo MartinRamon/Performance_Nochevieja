@@ -84,6 +84,12 @@ class SfxEngine {
     }
   }
 
+  /** Destello breve al abrir el portal de un contenido sin audio propio (foto o cita). */
+  portal() {
+    this.tone(440, 0.16, 'sine', 0.08, 0, 660);
+    this.tone(880, 0.22, 'triangle', 0.07, 0.04, 1046.5);
+  }
+
   /** Destello cálido al revelar el título de un contenido. */
   reveal() {
     this.tone(587.33, 0.24, 'triangle', 0.11, 0);

@@ -11,6 +11,7 @@ describe('sfx (motor de sonido Web Audio)', () => {
       sfx.tick(1, true);
       sfx.pop(false);
       sfx.pop(true);
+      sfx.portal();
       sfx.reveal();
       sfx.canto();
       sfx.linea();
