@@ -199,7 +199,7 @@ async function simular(ctx) {
     const [b1, b2, b3] = ['gran noche', 'abuela', 'mecano'].map((k) => bolas.find((b) => b.t.toLowerCase().includes(k)).n);
     // Un jugador con personaje: la pantalla se prueba con su fila de personajes
     await movil.goto(BASE + `#/carton/${SLUG}`);
-    await movil.fill('#pn', 'Luis'); await movil.click('.picker label:has-text("Uva")');
+    await movil.fill('#pn', 'Luis'); await movil.click('.picker label:has-text("Anís Tenis")');
     await movil.click('button:has-text("Dame un cartón")');
     await movil.waitForSelector('.card .num');
     const bombo = await ctx.newPage();

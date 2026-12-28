@@ -1,23 +1,33 @@
 <script lang="ts" module>
   /** Lo que dice cada personaje al reaccionar. */
   export const FRASE: Record<string, string> = {
-    gato: '¡Miau!', uva: '¡Glup!', chupito: '¡Hip!', estampita: '¡Amén!',
-    braga: '¡Olé!', decimo: '¡El Gordo!', cava: '¡Pop!', campana: '¡Dong!',
+    anis: '¡Un palomita!',
+    gato: '¡Miau!',
+    cerveza: '¡Salud!',
+    maria: '¡De chill!',
+    trombon: '¡Paaam!',
+    banderin: '¡Fuera de juego!',
+    bigote: '¡Qué elegancia!',
+    vaper: '¡Calada!',
+    turbante: '¡A la aventura!',
   };
   /** `quiet`: saltito sin bocadillo (p. ej., al salir un número de su cartón). */
   export interface Reaccion { seq: number; n: number; say?: string | null; quiet?: boolean }
 </script>
 
 <script lang="ts">
-  // Personaje de guiñol: el objeto del tótem con cara, piernas y estado de ánimo.
-  // En reposo apenas respira; cuando su jugador lo toca hace su reacción propia
-  // (más grande si son varios toques seguidos).
-  import { totemDef, type TotemMood } from '../lib/totems';
+  // Personaje de guiñol: los 9 tótems propios del grupo con cara, piernas, estado de ánimo
+  // instantáneo (`mood`) y evolución acumulativa por aciertos (`level` 0–4).
+  import { totemDef, type TotemLevel, type TotemMood } from '../lib/totems';
 
   let {
-    id, mood = 'reposo', crown = null, size = 100, react = null, title = null, mini = false,
+    id, mood = 'reposo', crown = null, level = 0, size = 100, react = null, title = null, mini = false,
   }: {
-    id: string; mood?: TotemMood; crown?: 'linea' | 'bingo' | null;
+    id: string;
+    mood?: TotemMood;
+    crown?: 'linea' | 'bingo' | null;
+    /** Nivel evolutivo acumulativo (0–4) según los aciertos del cartón. */
+    level?: TotemLevel;
     /** Ancho en px (el alto es 1,38 veces). */
     size?: number;
     /** Cada cambio de `seq` dispara la reacción; `n` toques seguidos la agrandan. */
@@ -31,45 +41,75 @@
   const ink = '#241040';
 
   type Face = { x: number; y: number; dx: number; my: number | null };
-  // `caja`: recorte del dibujo sin piernas (x y ancho alto), para la versión mini
-  const GEO: Record<string, { bottom: number; legs: [number, number]; top: number; face: Face | null; caja: string }> = {
-    gato: { bottom: 88, legs: [42, 58], top: 19, face: null, caja: '26 16 60 76' },
-    uva: { bottom: 82, legs: [45, 59], top: 18, face: { x: 52, y: 50, dx: 7, my: 9 }, caja: '29 14 48 73' },
-    chupito: { bottom: 77, legs: [43, 57], top: 18, face: { x: 50, y: 55, dx: 7, my: 9 }, caja: '30 15 47 66' },
-    estampita: { bottom: 79, legs: [42, 58], top: 18, face: null, caja: '27 15 46 68' },
-    braga: { bottom: 60, legs: [36, 64], top: 34, face: { x: 50, y: 45, dx: 12, my: 15 }, caja: '19 30 62 46' },
-    decimo: { bottom: 70, legs: [36, 64], top: 30, face: { x: 57, y: 39, dx: 8, my: null }, caja: '17 27 66 46' },
-    cava: { bottom: 84, legs: [42, 58], top: 20, face: { x: 50, y: 46, dx: 6, my: 6 }, caja: '31 17 38 70' },
-    campana: { bottom: 74, legs: [37, 63], top: 18, face: { x: 50, y: 46, dx: 7, my: 10 }, caja: '23 15 54 72' },
+  interface Geo {
+    bottom: number;
+    legs: [number, number];
+    top: number;
+    bowY: number;
+    glassesY: number;
+    face: Face | null;
+    caja: string;
+  }
+  // `caja`: recorte del dibujo sin piernas (x y ancho alto), para la versión mini (sello del cartón)
+  const GEO: Record<string, Geo> = {
+    anis:     { bottom: 84, legs: [42, 58], top: 14, bowY: 38, glassesY: 50, face: { x: 50, y: 51, dx: 6.5, my: 9 }, caja: '29 10 42 78' },
+    gato:     { bottom: 86, legs: [42, 58], top: 17, bowY: 59, glassesY: 40, face: null, caja: '18 14 68 76' },
+    cerveza:  { bottom: 82, legs: [42, 58], top: 16, bowY: 79, glassesY: 50, face: { x: 50, y: 52, dx: 7.5, my: 10 }, caja: '26 12 48 74' },
+    maria:    { bottom: 78, legs: [43, 57], top: 12, bowY: 75, glassesY: 50, face: { x: 50, y: 52, dx: 7, my: 9 }, caja: '14 8 72 74' },
+    trombon:  { bottom: 76, legs: [40, 60], top: 20, bowY: 71, glassesY: 45, face: { x: 46, y: 46, dx: 6.5, my: 9 }, caja: '12 16 78 64' },
+    banderin: { bottom: 78, legs: [42, 58], top: 16, bowY: 74, glassesY: 44, face: { x: 50, y: 45, dx: 7, my: 9 }, caja: '14 14 72 68' },
+    bigote:   { bottom: 76, legs: [40, 60], top: 24, bowY: 75, glassesY: 35, face: { x: 50, y: 36, dx: 8.5, my: null }, caja: '14 22 72 58' },
+    vaper:    { bottom: 84, legs: [42, 58], top: 15, bowY: 80, glassesY: 48, face: { x: 50, y: 50, dx: 6.5, my: 9 }, caja: '28 12 44 76' },
+    turbante: { bottom: 84, legs: [43, 57], top: 14, bowY: 66, glassesY: 47, face: null, caja: '24 10 52 78' },
   };
   const geo = $derived(GEO[id] ?? GEO.gato);
-  const big = $derived(!react?.quiet && (react?.n ?? 0) >= 3);
+  const evo = $derived(mini ? 0 : level);
+  const big = $derived(!react?.quiet && ((react?.n ?? 0) >= 3 || evo >= 4));
   const bubble = $derived(react && react.seq > 0 && !react.quiet
     ? (react.say ?? (mood === 'cerca' ? '¡Me falta una!' : FRASE[id] ?? '¡Eh!')) + (react.n >= 5 ? ` ×${react.n}` : '')
     : null);
 
-  // Partículas de la reacción, deterministas por índice (sin Math.random: mismas en cada repetición).
+  // Partículas propias de cada tótem (deterministas por índice).
   const PART: Record<string, string> = {
-    gato: 'chispa', uva: 'uva', chupito: 'gota', estampita: 'rayo', braga: 'corazon', decimo: 'moneda', cava: 'espuma', campana: 'onda',
+    anis: 'gota',
+    gato: 'chispa',
+    cerveza: 'espuma',
+    maria: 'hoja',
+    trombon: 'nota',
+    banderin: 'tarjeta',
+    bigote: 'chispa',
+    vaper: 'vapor',
+    turbante: 'moneda',
   };
   const parts = $derived.by(() => {
     if (!react || react.seq <= 0 || react.quiet) return [];
     const kind = PART[id] ?? 'chispa';
-    const count = kind === 'onda' ? (big ? 4 : 2) : big ? 14 : 8;
+    const base = kind === 'vapor' ? (big ? 5 : 3) : big ? 14 : 8;
+    const count = evo >= 3 ? base + 3 : base;
     return Array.from({ length: count }, (_, i) => {
-      const a = kind === 'rayo' ? (i / count) * 360 : -160 + (140 * (i + 0.5)) / count + ((i * 37) % 11) - 5;
-      const dist = (kind === 'rayo' ? 0.75 : 0.55 + ((i * 53) % 7) / 14) * (big ? 1.35 : 1);
-      return { kind, a, dist, d: (i % 4) * 0.05 + (kind === 'onda' ? i * 0.22 : 0) };
+      const a = kind === 'vapor' ? -120 + (60 * (i + 0.5)) / count : -160 + (140 * (i + 0.5)) / count + ((i * 37) % 11) - 5;
+      const dist = (kind === 'vapor' ? 0.65 + i * 0.14 : 0.55 + ((i * 53) % 7) / 14) * (big ? 1.32 : 1);
+      return { kind, a, dist, d: (i % 4) * 0.05 + (kind === 'vapor' ? i * 0.16 : 0) };
     });
   });
 </script>
 
-<span class="pj m-{mini ? 'mini' : mood}" style="--w:{size}px" role="img" aria-label={title ?? def?.name ?? 'Personaje'}>
+<span class="pj m-{mini ? 'mini' : mood} lv-{evo}" style="--w:{size}px" role="img" aria-label={title ?? def?.name ?? 'Personaje'}>
+  {#if !mini && evo >= 4}<span class="evo-aura" aria-hidden="true"></span>{/if}
   {#if !mini && mood === 'cerca'}<span class="cerca-glow" aria-hidden="true"></span>{/if}
   {#key react?.seq ?? 0}
     <span class="act r-{id}" class:reacting={!!react && react.seq > 0 && !react.quiet} class:quiet={!!react?.quiet && react.seq > 0} class:big>
       <svg viewBox={mini ? geo.caja : '0 -30 100 138'} preserveAspectRatio={mini ? 'xMidYMax meet' : undefined} aria-hidden="true">
         {#if !mini}<ellipse class="shadow" cx="50" cy="104" rx="24" ry="3.5" />{/if}
+
+        {#if !mini && evo >= 3}
+          <!-- Nivel 3+: capa VIP de gala detrás del personaje -->
+          <g class="evo-cape">
+            <path d="M32 {geo.bowY} Q18 76 14 96 Q50 104 86 96 Q82 76 68 {geo.bowY} Z" fill="#b8164c" stroke={ink} stroke-width="2" stroke-linejoin="round" />
+            <path d="M32 {geo.bowY} Q50 {geo.bowY + 6} 68 {geo.bowY}" fill="none" stroke="#f7c948" stroke-width="3.2" stroke-linecap="round" />
+            <path d="M18 93 Q50 100 82 93" fill="none" stroke="#f7c948" stroke-width="2.4" stroke-linecap="round" />
+          </g>
+        {/if}
 
         {#if mood === 'racha'}
           <g class="flames">
@@ -88,67 +128,230 @@
         {/if}
 
         <g class="art">
-          {#if id === 'gato'}
-            <ellipse cx="50" cy="74" rx="21" ry="15" fill="#fff" stroke={ink} stroke-width="2.5" />
-            <path d="M29 36 L32 19 L43 29 Q50 27 57 29 L68 19 L71 36 Q75 56 50 57 Q25 56 29 36Z" fill="#fff" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
-            <path d="M34 24 L36 31 L40 28Z M66 24 L64 31 L60 28Z" fill="#ff9fc4" />
-            {#if mood === 'telaranas'}
-              <path d="M39 42 h7 M54 42 h7" stroke={ink} stroke-width="2.5" stroke-linecap="round" />
-            {:else if mood === 'cerca'}
-              <circle cx="42.5" cy="41" r="3.6" fill={ink} /><circle cx="57.5" cy="41" r="3.6" fill={ink} />
-              <circle cx="43.6" cy="39.8" r="1.2" fill="#fff" /><circle cx="58.6" cy="39.8" r="1.2" fill="#fff" />
-            {:else}
-              <path d="M39 41 q3.5 -4 7 0 M54 41 q3.5 -4 7 0" fill="none" stroke={ink} stroke-width="2.5" stroke-linecap="round" />
+          {#if id === 'anis'}
+            <!-- Botella de Anís Tenis: cristal transparente, bulbo en el cuello, tapón azul y etiqueta roja/azul -->
+            <path d="M44 21 H56 V28 Q61 32 57 38 Q68 41 68 49 V81 Q68 85 62 85 H38 Q32 85 32 81 V49 Q32 41 43 38 Q39 32 44 28 Z"
+              fill="#e9f6ff" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M35 50 V80 M65 50 V80" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" opacity=".8" />
+            <path d="M43 34 H57" stroke="#9ecae8" stroke-width="2" />
+            <!-- Cuello blanco con banda roja -->
+            <rect x="44" y="20" width="12" height="7" fill="#fff" stroke={ink} stroke-width="1.6" />
+            <path d="M44.5 23.5 H55.5" stroke="#d92929" stroke-width="2.4" />
+            <!-- Tapón azul característico (salta al reaccionar) -->
+            <g class="cap">
+              <rect x="43.5" y="12.5" width="13" height="8" rx="2.5" fill="#1273e6" stroke={ink} stroke-width="2" />
+              <path d="M46 15 H54" stroke="#7fc0ff" stroke-width="1.6" stroke-linecap="round" />
+            </g>
+            <!-- Etiqueta clásica Anís Tenis -->
+            <rect x="37" y="45" width="26" height="34" rx="4" fill="#fffdf6" stroke="#c8d6e5" stroke-width="1.4" />
+            <path d="M39 50 Q50 46 61 50 L60 56 Q50 53 40 56 Z" fill="#d92929" />
+            <circle cx="50" cy="63" r="6" fill="#2185e6" stroke="#c99524" stroke-width="1.4" />
+            <path d="M45 60 Q50 56 55 60" fill="none" stroke="#9e621c" stroke-width="2.2" stroke-linecap="round" />
+            <rect x="40" y="72" width="20" height="4.5" rx="1" fill="#d92929" />
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: destellos helados de copa fría -->
+              <path d="M26 52 l2.5 5 5 2.5 -5 2.5 -2.5 5 -2.5 -5 -5 -2.5 5 -2.5Z" fill="#9ce8ff" />
+              <path d="M74 44 l2 4 4 2 -4 2 -2 4 -2 -4 -4 -2 4 -2Z" fill="#ffffff" />
             {/if}
-            {#if mood === 'humo'}<path d="M38 35 l8 3 M62 35 l-8 3" stroke={ink} stroke-width="2.4" stroke-linecap="round" />{/if}
-            <path d="M47 47 h6 l-3 3Z" fill="#ff6f9a" />
-            <path d="M33 56 Q50 63 67 56" fill="none" stroke="#e0313b" stroke-width="5" stroke-linecap="round" />
-            <circle cx="50" cy="62" r="4.5" fill="#f7c948" stroke={ink} stroke-width="2" />
-            <g class="paw"><ellipse cx="76" cy="40" rx="6.5" ry="10" fill="#fff" stroke={ink} stroke-width="2.5" /></g>
-          {:else if id === 'uva'}
-            <path d="M51 31 Q52 22 57 18" fill="none" stroke="#6b4a1f" stroke-width="3" stroke-linecap="round" />
-            <path d="M54 25 Q66 14 74 24 Q64 30 54 25Z" fill="#5fbf3a" stroke={ink} stroke-width="2" />
-            {#each [[40, 40], [52, 38], [64, 40], [46, 52], [58, 52], [52, 64], [40, 64], [64, 64], [52, 76]] as [x, y], i (i)}
-              <circle cx={x} cy={y} r="8" fill="#8a3fb0" stroke={ink} stroke-width="2" />
-              <circle cx={x - 2.5} cy={y - 3} r="2" fill="#fff" opacity=".7" />
+
+          {:else if id === 'gato'}
+            <!-- Gato atigrado naranja sentado, con cola rayada y patita que saluda -->
+            <path class="tail" d="M32 82 Q16 83 18 72 Q20 65 28 70" fill="none" stroke="#ef8b2e" stroke-width="7" stroke-linecap="round" />
+            <path class="tail" d="M32 82 Q16 83 18 72 Q20 65 28 70" fill="none" stroke={ink} stroke-width="2.2" stroke-linecap="round" />
+            <ellipse cx="50" cy="72" rx="20" ry="16" fill="#ef8b2e" stroke={ink} stroke-width="2.5" />
+            <ellipse cx="50" cy="76" rx="11" ry="10" fill="#fff0d6" />
+            <!-- Rayas atigradas en el cuerpo -->
+            <path d="M33 67 q5 -2 8 1 M67 67 q-5 -2 -8 1 M32 74 q5 -2 7 1 M68 74 q-5 -2 -7 1" stroke="#b8500b" stroke-width="2.4" stroke-linecap="round" fill="none" />
+            <!-- Cabeza y orejas -->
+            <path d="M30 35 L33 17 L44 27 Q50 25 56 27 L67 17 L70 35 Q74 55 50 56 Q26 55 30 35Z" fill="#f29538" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M35 22 L37 29 L41 26Z M65 22 L63 29 L59 26Z" fill="#ff9fb8" />
+            <!-- Rayas M en la frente y mejillas -->
+            <path d="M46 27 v6 M50 26 v7 M54 27 v6 M30 43 l6 1 M70 43 l-6 1" stroke="#b8500b" stroke-width="2.2" stroke-linecap="round" />
+            <!-- Ojos según estado -->
+            {#if mood === 'telaranas'}
+              <path d="M39 41 h7 M54 41 h7" stroke={ink} stroke-width="2.5" stroke-linecap="round" />
+            {:else if mood === 'cerca'}
+              <circle cx="42.5" cy="40" r="4" fill="#d9f07a" stroke={ink} stroke-width="1.6" />
+              <circle cx="57.5" cy="40" r="4" fill="#d9f07a" stroke={ink} stroke-width="1.6" />
+              <circle cx="42.5" cy="40" r="2.2" fill={ink} /><circle cx="57.5" cy="40" r="2.2" fill={ink} />
+              <circle cx="43.5" cy="38.8" r="1.1" fill="#fff" /><circle cx="58.5" cy="38.8" r="1.1" fill="#fff" />
+            {:else if mood === 'racha'}
+              <path d="M39 41 q3.5 -5 7 0 M54 41 q3.5 -5 7 0" fill="none" stroke={ink} stroke-width="2.6" stroke-linecap="round" />
+            {:else}
+              <circle cx="42.5" cy="40" r="3.6" fill="#c7e66a" stroke={ink} stroke-width="1.6" />
+              <circle cx="57.5" cy="40" r="3.6" fill="#c7e66a" stroke={ink} stroke-width="1.6" />
+              <ellipse cx="42.5" cy="40" rx="1.5" ry="2.5" fill={ink} /><ellipse cx="57.5" cy="40" rx="1.5" ry="2.5" fill={ink} />
+              <circle cx="43.5" cy="39" r=".9" fill="#fff" /><circle cx="58.5" cy="39" r=".9" fill="#fff" />
+            {/if}
+            {#if mood === 'humo'}<path d="M38 34 l8 3 M62 34 l-8 3" stroke={ink} stroke-width="2.4" stroke-linecap="round" />{/if}
+            <!-- Hocico y bigotes -->
+            <ellipse cx="50" cy="48" rx="6.5" ry="4" fill="#fff0d6" />
+            <path d="M47.5 46 h5 l-2.5 2.8Z" fill="#ff6f9a" />
+            <path d="M24 45 l10 2 M24 49 l10 0 M76 45 l-10 2 M76 49 l-10 0" stroke="#fff8ea" stroke-width="1.5" stroke-linecap="round" opacity=".9" />
+            <!-- Patita que saluda -->
+            <g class="paw"><ellipse cx="75" cy="46" rx="6" ry="9" fill="#f29538" stroke={ink} stroke-width="2.4" /><ellipse cx="75" cy="51" rx="3.5" ry="3" fill="#fff0d6" /></g>
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: collar dorado con cascabel -->
+              <path d="M34 55 Q50 62 66 55" fill="none" stroke="#e0313b" stroke-width="4.5" stroke-linecap="round" />
+              <circle cx="50" cy="61" r="4.5" fill="#f7c948" stroke={ink} stroke-width="1.8" />
+            {/if}
+
+          {:else if id === 'cerveza'}
+            <!-- Caña de cerveza dorada con espuma espesa y burbujas -->
+            <path d="M31 28 H69 L63 81 Q50 85 37 81 Z" fill="#fff8e0" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M33 38 H67 L62 78 Q50 81 38 78 Z" fill="#f3a712" />
+            <path d="M37 40 H46 L44 76 H39 Z" fill="#ffd84d" opacity=".65" />
+            <!-- Burbujas -->
+            {#each [[42, 68, 1.8], [56, 62, 2.2], [49, 73, 1.5], [60, 52, 1.8]] as [bx, by, br], i (i)}
+              <circle class="bubble" cx={bx} cy={by} r={br} fill="#fff8d6" opacity=".85" />
             {/each}
-          {:else if id === 'chupito'}
-            <path d="M33 26 H67 L61 78 H39Z" fill="#ffffffb0" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
-            <path d="M35.5 42 H64.5 L60.5 75 H39.5Z" fill="#f3a712" />
-            <path d="M35.5 42 H64.5" stroke="#fff3c4" stroke-width="3" />
-            <path d="M38 32 L40 40" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8" />
-            <circle cx="66" cy="26" r="8" fill="#f9e04b" stroke={ink} stroke-width="2" />
-            <path d="M66 18 V34 M58 26 H74 M60.5 20.5 L71.5 31.5 M71.5 20.5 L60.5 31.5" stroke="#fff6b0" stroke-width="1.5" />
-          {:else if id === 'estampita'}
-            <path d="M30 80 V38 A20 20 0 0 1 70 38 V80Z" fill="#fff8e1" stroke={ink} stroke-width="2.5" />
-            <circle class="halo" cx="50" cy="40" r="11" fill="none" stroke="#f7c948" stroke-width="4" />
-            <circle cx="50" cy="44" r="6.5" fill="#f5c9a0" stroke={ink} stroke-width="2" />
-            {#if mood === 'telaranas'}<path d="M47 44 h2 M51 44 h2" stroke={ink} stroke-width="1.4" />
-            {:else}<circle cx="48" cy="43.5" r="1" fill={ink} /><circle cx="52" cy="43.5" r="1" fill={ink} />{/if}
-            <path d="M37 78 Q39 55 50 53 Q61 55 63 78Z" fill="#3d7be0" stroke={ink} stroke-width="2" />
-            <path d="M50 58 V74 M44 64 H56" stroke="#fff" stroke-width="2" />
-          {:else if id === 'braga'}
-            <path d="M22 34 H78 L74 50 Q60 54 56 72 H44 Q40 54 26 50Z" fill="#e0313b" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
-            <path d="M22.5 34 H77.5 L76.5 40 H23.5Z" fill="#b81d2a" stroke={ink} stroke-width="2" />
-            <path d="M46 47 L50 50 L46 53Z M54 47 L50 50 L54 53Z" fill="#ffd1dc" stroke={ink} stroke-width="1.2" />
-          {:else if id === 'decimo'}
-            <rect x="20" y="30" width="60" height="40" rx="4" fill="#f6e7b0" stroke={ink} stroke-width="2.5" />
-            <path d="M34 32 V68" stroke={ink} stroke-width="1.5" stroke-dasharray="3 3" />
-            <text x="57" y="58" text-anchor="middle" font-family="Bungee, sans-serif" font-size="13" fill="#b81d2a">31·12</text>
-            <circle cx="27" cy="50" r="4" fill="#e0313b" />
-            <path d="M42 64 H72" stroke="#c9a85a" stroke-width="2" />
-          {:else if id === 'cava'}
-            {#each [[30, 30, 3], [26, 44, 2.2], [72, 28, 2.6], [76, 46, 2]] as [x, y, r], i (i)}<circle class="bubble" cx={x} cy={y} r={r} fill="#fff" opacity=".8" />{/each}
-            <path d="M44 20 H56 V34 Q66 42 66 54 V80 Q66 84 62 84 H38 Q34 84 34 80 V54 Q34 42 44 34Z" fill="#2f6b3a" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
-            <path class="cork" d="M44 20 H56 V36 Q50 39 44 36Z" fill="#f7c948" stroke={ink} stroke-width="2" />
-            <rect x="38" y="58" width="24" height="15" rx="2" fill="#f6e7b0" stroke={ink} stroke-width="1.5" />
-            <path d="M42 64 H58 M44 68 H56" stroke="#b81d2a" stroke-width="1.6" />
-          {:else if id === 'campana'}
-            <path d="M44 24 Q50 16 56 24" fill="none" stroke="#e0313b" stroke-width="4" stroke-linecap="round" />
-            <path d="M50 24 Q36 26 33 48 L28 70 H72 L67 48 Q64 26 50 24Z" fill="#f7c948" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
-            <path d="M38 36 Q36 46 35 60" stroke="#fff6d5" stroke-width="3" fill="none" stroke-linecap="round" />
-            <rect x="26" y="68" width="48" height="6" rx="3" fill="#d9a520" stroke={ink} stroke-width="2" />
-            <circle class="clapper" cx="50" cy="79" r="5" fill="#a8740b" stroke={ink} stroke-width="2" />
+            <!-- Espuma cremosa -->
+            <path d="M29 36 Q28 24 38 24 Q43 16 53 20 Q62 16 66 24 Q73 25 71 36 Q64 41 56 38 Q48 42 40 38 Q33 41 29 36 Z"
+              fill="#fffdf7" stroke={ink} stroke-width="2.4" stroke-linejoin="round" />
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: espuma extra rebosando por el borde -->
+              <path d="M62 36 Q68 38 66 49 Q62 49 62 41" fill="#fffdf7" stroke={ink} stroke-width="1.8" />
+              <circle cx="44" cy="17" r="3" fill="#fffdf7" stroke={ink} stroke-width="1.4" />
+            {/if}
+
+          {:else if id === 'maria'}
+            <!-- Hoja verde de 7 puntas estilizada -->
+            <path d="M50 72 V82" stroke="#2d8a27" stroke-width="3.6" stroke-linecap="round" />
+            <g fill="#3eb535" stroke={ink} stroke-width="2.2" stroke-linejoin="round">
+              <!-- Punta central -->
+              <path d="M50 12 Q58 34 54 66 H46 Q42 34 50 12 Z" />
+              <!-- Puntas medias -->
+              <path d="M25 22 Q40 36 48 64 L42 66 Q30 44 25 22 Z" />
+              <path d="M75 22 Q60 36 52 64 L58 66 Q70 44 75 22 Z" />
+              <!-- Puntas laterales -->
+              <path d="M14 48 Q32 50 47 66 L44 70 Q28 62 14 48 Z" />
+              <path d="M86 48 Q68 50 53 66 L56 70 Q72 62 86 48 Z" />
+              <!-- Puntas bajas -->
+              <path d="M26 74 Q37 68 48 69 L47 73 Q36 76 26 74 Z" />
+              <path d="M74 74 Q63 68 52 69 L53 73 Q64 76 74 74 Z" />
+            </g>
+            <!-- Nervios luminosos -->
+            <path d="M50 22 V66 M30 29 L48 63 M70 29 L52 63 M22 52 L46 66 M78 52 L54 66" stroke="#8ff078" stroke-width="1.4" stroke-linecap="round" opacity=".75" />
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: destellos esmeralda-dorados -->
+              <circle cx="24" cy="36" r="2.6" fill="#c8ff9e" /><circle cx="77" cy="34" r="2.8" fill="#ffe580" />
+            {/if}
+
+          {:else if id === 'trombon'}
+            <!-- Trombón dorado con vara deslizable animada -->
+            <g class="slide">
+              <path d="M22 64 L78 46 Q87 43 85 52 Q84 56 76 59 L26 73" fill="none" stroke="#f7c948" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M22 64 L78 46 Q87 43 85 52 Q84 56 76 59 L26 73" fill="none" stroke={ink} stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M36 60 L39 69 M46 57 L49 66" stroke="#c98f12" stroke-width="2.5" />
+            </g>
+            <!-- Campana brillante -->
+            <path d="M22 62 L52 44 L44 26 L18 54 Q15 58 22 62 Z" fill="#f7c948" stroke={ink} stroke-width="2.4" stroke-linejoin="round" />
+            <ellipse cx="52" cy="34" rx="16" ry="20" transform="rotate(-18 52 34)" fill="#ffe07a" stroke={ink} stroke-width="2.5" />
+            <ellipse cx="53" cy="34" rx="10" ry="13" transform="rotate(-18 53 34)" fill="#b86b14" stroke={ink} stroke-width="1.8" />
+            <!-- Boquilla plateada -->
+            <rect x="14" y="61" width="8" height="5" rx="2" transform="rotate(-16 18 63)" fill="#dce6f2" stroke={ink} stroke-width="1.8" />
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: destellos metálicos de oro en la campana -->
+              <path d="M72 22 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2Z" fill="#fff6b0" />
+            {/if}
+
+          {:else if id === 'banderin'}
+            <!-- Par de banderines de linier de cuadros naranjas y amarillos -->
+            <!-- Banderín trasero -->
+            <g class="flag-b" transform="rotate(-12 34 68)">
+              <path d="M24 72 L40 28" stroke="#fff" stroke-width="4" stroke-linecap="round" />
+              <path d="M22 76 L28 60" stroke="#1c1526" stroke-width="6.5" stroke-linecap="round" />
+              <path d="M23 73 L27 63" stroke="#ffe63b" stroke-width="2" stroke-dasharray="2 3" />
+              <g transform="translate(38 22) rotate(22)">
+                <rect x="0" y="0" width="32" height="22" rx="2" fill="#ffe63b" stroke={ink} stroke-width="2.2" />
+                <rect x="0" y="0" width="16" height="11" fill="#ff6b1a" />
+                <rect x="16" y="11" width="16" height="11" fill="#ff6b1a" />
+              </g>
+            </g>
+            <!-- Banderín delantero -->
+            <g class="flag-a" transform="rotate(8 56 68)">
+              <path d="M36 78 L52 34" stroke="#fff" stroke-width="4" stroke-linecap="round" />
+              <path d="M34 82 L40 66" stroke="#1c1526" stroke-width="6.5" stroke-linecap="round" />
+              <path d="M35 79 L39 69" stroke="#ffe63b" stroke-width="2" stroke-dasharray="2 3" />
+              <g transform="translate(50 28) rotate(22)">
+                <rect x="0" y="0" width="34" height="23" rx="2" fill="#ffe63b" stroke={ink} stroke-width="2.2" />
+                <rect x="0" y="0" width="17" height="11.5" fill="#ff6b1a" />
+                <rect x="17" y="11.5" width="17" height="11.5" fill="#ff6b1a" />
+              </g>
+            </g>
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: remates dorados en las astas -->
+              <circle cx="38" cy="24" r="3.5" fill="#f7c948" stroke={ink} stroke-width="1.5" />
+              <circle cx="52" cy="30" r="3.5" fill="#f7c948" stroke={ink} stroke-width="1.5" />
+            {/if}
+
+          {:else if id === 'bigote'}
+            <!-- Bigote elegante + mosca + perilla curvada -->
+            <path d="M50 48 Q40 38 22 47 Q17 50 18 57 Q24 53 33 54 Q43 55 50 51 Q57 55 67 54 Q76 53 82 57 Q83 50 78 47 Q60 38 50 48 Z"
+              fill="#2b1e18" stroke={ink} stroke-width="2.3" stroke-linejoin="round" />
+            <path d="M26 49 Q37 44 47 49 M74 49 Q63 44 53 49" stroke="#5c4234" stroke-width="2.2" stroke-linecap="round" fill="none" />
+            <!-- Mosca bajo el labio -->
+            <path d="M45 58 Q50 56 55 58 Q53 64 50 65 Q47 64 45 58 Z" fill="#2b1e18" stroke={ink} stroke-width="1.6" />
+            <!-- Perilla -->
+            <path d="M22 61 Q34 74 50 74 Q66 74 78 61 Q70 79 50 80 Q30 79 22 61 Z"
+              fill="#2b1e18" stroke={ink} stroke-width="2.3" stroke-linejoin="round" />
+            <path d="M35 73 Q50 77 65 73" stroke="#5c4234" stroke-width="2" stroke-linecap="round" fill="none" />
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: puntas doradas de caballero -->
+              <circle cx="18" cy="55" r="2.8" fill="#f7c948" stroke={ink} stroke-width="1.3" />
+              <circle cx="82" cy="55" r="2.8" fill="#f7c948" stroke={ink} stroke-width="1.3" />
+            {/if}
+
+          {:else if id === 'vaper'}
+            <!-- Vaper desechable verde neón estilo VapSolo -->
+            <!-- Boquilla -->
+            <path d="M43 15 H57 L60 28 H40 Z" fill="#32e875" stroke={ink} stroke-width="2.4" stroke-linejoin="round" />
+            <rect x="46" y="16" width="8" height="3" rx="1.2" fill="#156b38" />
+            <!-- Cuerpo translúcido verde -->
+            <rect x="31" y="27" width="38" height="58" rx="6" fill="#25d366" stroke={ink} stroke-width="2.5" />
+            <!-- Panel gráfico interior -->
+            <rect x="35" y="32" width="30" height="46" rx="3" fill="#1d3545" stroke="#7cffab" stroke-width="1.4" />
+            <path d="M35 58 Q46 50 65 62 V78 H35 Z" fill="#f7c948" />
+            <path d="M35 67 Q50 60 65 70 V78 H35 Z" fill="#ff7a1a" />
+            <path d="M39 38 H61" stroke="#5ef28e" stroke-width="3.2" stroke-linecap="round" />
+            <!-- LED inferior -->
+            <rect class="vled" x="42" y="80" width="16" height="3.5" rx="1.8" fill={evo >= 2 ? '#3be8ff' : '#b8ffcf'} />
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: halo LED neón -->
+              <ellipse cx="50" cy="84" rx="14" ry="3.5" fill="#3be8ff" opacity=".45" />
+            {/if}
+
+          {:else if id === 'turbante'}
+            <!-- Personaje chibi con turbante rojo, bigote y tirantes -->
+            <!-- Cuerpo con chaleco rojo y tirantes -->
+            <rect x="34" y="62" width="32" height="23" rx="6" fill="#d92323" stroke={ink} stroke-width="2.4" />
+            <rect x="44" y="63" width="12" height="14" fill="#fff8ea" />
+            <path d="M42 63 V78 M58 63 V78" stroke="#1f1422" stroke-width="3.2" />
+            <rect x="34" y="76" width="32" height="5" fill="#1f1422" />
+            <rect x="46" y="75.5" width="8" height="6" rx="1.2" fill="#e6ecf2" stroke={ink} stroke-width="1.4" />
+            <!-- Cabeza morena -->
+            <circle cx="50" cy="46" r="18" fill="#7c4d32" stroke={ink} stroke-width="2.4" />
+            <!-- Gran turbante rojo en capas -->
+            <path d="M27 42 Q24 16 50 14 Q76 16 73 42 Q64 33 50 35 Q36 33 27 42 Z" fill="#d92323" stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
+            <path d="M32 34 Q46 21 67 27 M34 25 Q52 16 69 34" fill="none" stroke="#8c1111" stroke-width="2.5" stroke-linecap="round" />
+            <path d="M36 22 Q48 16 58 21" fill="none" stroke="#ff6b6b" stroke-width="2.4" stroke-linecap="round" opacity=".75" />
+            {#if evo >= 2}
+              <!-- Detalle propio Nv. 2+: broche dorado con gema en el turbante -->
+              <circle cx="50" cy="26" r="4.5" fill="#f7c948" stroke={ink} stroke-width="1.6" />
+              <circle cx="50" cy="26" r="2" fill="#3be8ff" />
+            {/if}
+            <!-- Cejas gruesas, ojos según ánimo, nariz redonda y bigote -->
+            <path d="M37 41 h9 M54 41 h9" stroke="#1d110c" stroke-width="3.2" stroke-linecap="round" />
+            {#if mood === 'telaranas'}
+              <path d="M39 47 h6 M55 47 h6" stroke="#1d110c" stroke-width="2.2" stroke-linecap="round" />
+            {:else if mood === 'cerca'}
+              <circle cx="42" cy="47" r="3" fill="#fff6b0" /><circle cx="58" cy="47" r="3" fill="#fff6b0" />
+              <circle cx="42" cy="47" r="1.4" fill="#1d110c" /><circle cx="58" cy="47" r="1.4" fill="#1d110c" />
+            {:else}
+              <ellipse cx="42" cy="47" rx="2.3" ry="3.2" fill="#1d110c" /><ellipse cx="58" cy="47" rx="2.3" ry="3.2" fill="#1d110c" />
+            {/if}
+            <ellipse cx="51" cy="51.5" rx="5" ry="3.4" fill="#c48252" stroke={ink} stroke-width="1.5" />
+            <path d="M39 56 Q45 53 50 56 Q55 53 61 56 Q57 61 50 59 Q43 61 39 56 Z" fill="#1d110c" />
           {/if}
 
           {#if geo.face}
@@ -161,11 +364,11 @@
               {:else}
                 <g class="eyes">
                   {#each [-f.dx, f.dx] as ex, i (i)}
-                    <ellipse cx={ex} cy="0" rx="4.3" ry="5.2" fill="#fff" stroke={ink} stroke-width="1.6" />
+                    <ellipse cx={ex} cy="0" rx="4.2" ry="5" fill="#fff" stroke={ink} stroke-width="1.6" />
                     {#if mood === 'cerca'}
                       <path d="M{ex} -3.4 l1.1 2.3 2.3 1.1 -2.3 1.1 -1.1 2.3 -1.1 -2.3 -2.3 -1.1 2.3 -1.1Z" fill="#e0a400" />
                     {:else}
-                      <circle cx={ex + (mood === 'congelado' ? 0 : 0.6)} cy={mood === 'humo' ? 1.2 : 0.6} r={mood === 'congelado' ? 1.5 : 2.3} fill={ink} />
+                      <circle cx={ex + (mood === 'congelado' ? 0 : 0.6)} cy={mood === 'humo' ? 1.2 : 0.6} r={mood === 'congelado' ? 1.5 : 2.2} fill={ink} />
                     {/if}
                   {/each}
                 </g>
@@ -188,6 +391,24 @@
                   <path d="M-4 {f.my - 1} Q0 {f.my + 3} 4 {f.my - 1}" fill="none" stroke={ink} stroke-width="2.2" stroke-linecap="round" />
                 {/if}
               {/if}
+            </g>
+          {/if}
+
+          {#if evo >= 1}
+            <!-- Nivel 1+: pajarita de gala -->
+            <g class="evo-bow" transform="translate(50 {geo.bowY})">
+              <path d="M0 0 L-10 -5 Q-12 0 -10 5 Z M0 0 L10 -5 Q12 0 10 5 Z" fill="#ff4fa3" stroke={ink} stroke-width="1.6" stroke-linejoin="round" />
+              <circle cx="0" cy="0" r="3" fill="#f7c948" stroke={ink} stroke-width="1.4" />
+            </g>
+          {/if}
+
+          {#if evo >= 2}
+            <!-- Nivel 2+: gafas de fiesta doradas -->
+            <g class="evo-glasses" transform="translate(50 {geo.glassesY})">
+              <rect x="-18" y="-5" width="15" height="10" rx="3.5" fill="rgba(26, 10, 48, .82)" stroke="#f7c948" stroke-width="2.4" />
+              <rect x="3" y="-5" width="15" height="10" rx="3.5" fill="rgba(26, 10, 48, .82)" stroke="#f7c948" stroke-width="2.4" />
+              <path d="M-3 -1 H3" stroke="#f7c948" stroke-width="2.4" />
+              <path d="M-15 -2 l4 -2 M6 -2 l4 -2" stroke="#fff6b0" stroke-width="1.6" stroke-linecap="round" opacity=".85" />
             </g>
           {/if}
         </g>
@@ -213,7 +434,7 @@
             <circle cx="40" cy={geo.top - 6} r="7" /><circle cx="54" cy={geo.top - 12} r="9" /><circle cx="64" cy={geo.top - 4} r="6" />
           </g>
         {/if}
-        {#if mood === 'cerca'}
+        {#if mood === 'cerca' || evo >= 3}
           <g class="sparks" fill="#fff6b0">
             <path d="M8 30 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3Z" /><path d="M88 74 l2.5 6 6 2.5 -6 2.5 -2.5 6 -2.5 -6 -6 -2.5 6 -2.5Z" />
             <path d="M90 14 l2 4.5 4.5 2 -4.5 2 -2 4.5 -2 -4.5 -4.5 -2 4.5 -2Z" />
@@ -222,12 +443,19 @@
         {#if crown}
           <path class="crown" transform="translate(0 {geo.top - 21})" d="M30 6 L34 -10 L42 0 L50 -13 L58 0 L66 -10 L70 6Z"
             fill={crown === 'bingo' ? '#ff4fa3' : '#f7c948'} stroke={ink} stroke-width="2.5" stroke-linejoin="round" />
+        {:else if evo >= 4}
+          <!-- Nivel 4 (Leyenda): gorro de cotillón de gala -->
+          <g class="evo-hat" transform="translate(50 {geo.top - 4}) rotate(12)">
+            <path d="M-13 4 L0 -26 L13 4 Z" fill="#ff4fa3" stroke={ink} stroke-width="2.2" stroke-linejoin="round" />
+            <path d="M-10 -4 H10 M-6 -12 H6" stroke="#f7c948" stroke-width="3" stroke-linecap="round" />
+            <circle cx="0" cy="-27" r="4.5" fill="#3be8ff" stroke={ink} stroke-width="1.6" />
+          </g>
         {/if}
       </svg>
     </span>
     <!-- Fuera del cuerpo: no giran con él -->
     {#each parts as p, i (i)}
-      <span class="part {p.kind}" style="--a:{p.a}deg; --dist:{p.dist}; --d:{p.d}s"></span>
+      <span class="part {p.kind}" style="--a:{p.a}deg; --dist:{p.dist}; --d:{p.d}s">{p.kind === 'nota' ? (i % 2 ? '♫' : '♪') : ''}</span>
     {/each}
     {#if bubble}<span class="bubble" class:long={bubble.length > 8}>{bubble}</span>{/if}
   {/key}
@@ -244,6 +472,15 @@
   .m-mini svg { overflow: hidden; }
   .shadow { fill: rgba(0, 0, 0, .35); }
   .art, .legs { transform-origin: 50px 100px; }
+
+  /* ---- evolución (capas GPU) ---- */
+  .evo-aura {
+    position: absolute; inset: -6% -18% -4%; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, rgba(247, 201, 72, .45) 0%, rgba(255, 79, 163, .18) 46%, transparent 72%);
+    animation: aura 2s ease-in-out infinite alternate;
+  }
+  @keyframes aura { from { opacity: .55; transform: scale(.94); } to { opacity: 1; transform: scale(1.06); } }
+  .evo-bow, .evo-glasses, .evo-hat { animation: crown .45s cubic-bezier(.2, 1.5, .4, 1) both; }
 
   /* ---- estados ---- */
   .m-reposo .art { animation: breathe 3.2s ease-in-out infinite; }
@@ -268,24 +505,25 @@
   .sparks path:nth-child(3) { animation-delay: -.7s; }
   .zz text { animation: zz 2.6s ease-in-out infinite; }
   .zz text:nth-child(2) { animation-delay: -1.3s; }
-  .m-racha .paw, .m-cerca .paw { animation: wave .35s ease-in-out infinite alternate; transform-origin: 74px 50px; }
-  .m-racha .clapper, .m-cerca .clapper { animation: swing .4s ease-in-out infinite alternate; transform-origin: 50px 70px; }
+  .m-racha .paw, .m-cerca .paw { animation: wave .35s ease-in-out infinite alternate; transform-origin: 72px 50px; }
   .crown { animation: crown .6s cubic-bezier(.2, 1.6, .4, 1) both; }
 
   /* ---- reacciones propias (al tocarlo desde el móvil) ---- */
   .quiet { animation: r-tick .6s cubic-bezier(.2, 1.4, .4, 1); }
   .reacting { --amp: 1; animation: r-hop .9s cubic-bezier(.2, 1.3, .4, 1); }
-  .reacting.big { --amp: 1.6; animation-duration: 1.3s; }
-  .reacting.r-gato .paw { animation: wave .12s ease-in-out 8 alternate; transform-origin: 74px 50px; }
-  .reacting.r-chupito { animation: r-drink 1.3s ease-in-out; }
-  .reacting.r-estampita { animation: r-float 1.4s ease-in-out; }
-  .reacting.r-estampita .halo { animation: halo .35s ease-in-out 4 alternate; transform-box: fill-box; transform-origin: center; }
-  .reacting.r-braga { animation: r-spin 1.1s cubic-bezier(.3, 1.2, .4, 1); }
-  .reacting.r-decimo { animation: r-flip 1.1s cubic-bezier(.3, 1.2, .4, 1); }
-  .reacting.r-cava { animation: r-shake 1.2s ease-in-out; }
-  .reacting.r-cava .cork { animation: cork 1.2s ease-out; transform-box: fill-box; transform-origin: center; }
-  .reacting.r-campana { animation: r-ring 1.4s ease-in-out; transform-origin: 50% 10%; }
-  .reacting.r-campana .clapper { animation: swing .18s ease-in-out 7 alternate; transform-origin: 50px 70px; }
+  .reacting.big { --amp: 1.55; animation-duration: 1.25s; }
+  .reacting.r-anis { animation: r-shake 1.15s ease-in-out; }
+  .reacting.r-anis .cap { animation: cap-pop 1.15s ease-out; transform-box: fill-box; transform-origin: center; }
+  .reacting.r-gato .paw { animation: wave .12s ease-in-out 8 alternate; transform-origin: 72px 50px; }
+  .reacting.r-cerveza { animation: r-drink 1.25s ease-in-out; }
+  .reacting.r-maria { animation: r-float 1.35s ease-in-out; }
+  .reacting.r-trombon { animation: r-ring 1.2s ease-in-out; }
+  .reacting.r-trombon .slide { animation: slide-pump .24s ease-in-out 5 alternate; }
+  .reacting.r-banderin { animation: r-ring 1.25s ease-in-out; }
+  .reacting.r-bigote { animation: r-spin 1.1s cubic-bezier(.3, 1.2, .4, 1); }
+  .reacting.r-vaper { animation: r-shake 1.05s ease-in-out; }
+  .reacting.r-vaper .vled { fill: #ffffff; }
+  .reacting.r-turbante { animation: r-hop 1.1s cubic-bezier(.2, 1.35, .4, 1); }
 
   .bubble {
     position: absolute; left: 50%; bottom: 88%; transform: translate(-50%, 0); white-space: nowrap; line-height: 1;
@@ -302,17 +540,20 @@
     position: absolute; left: 50%; top: 42%; width: calc(var(--w) * .12); height: calc(var(--w) * .12); margin: calc(var(--w) * -.06);
     border-radius: 50%; animation: fly 1.1s cubic-bezier(.15, .7, .4, 1) var(--d) both; pointer-events: none;
   }
-  .part.uva { background: radial-gradient(circle at 35% 30%, #d9a7ef, #8a3fb0 60%); border: 1.5px solid #241040; }
-  .part.gota { width: calc(var(--w) * .08); height: calc(var(--w) * .11); background: #7fe0ff; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
+  .part.gota { width: calc(var(--w) * .08); height: calc(var(--w) * .12); background: #7fe0ff; border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%; }
   .part.chispa { background: #fff6b0; clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
-  .part.rayo { width: calc(var(--w) * .05); height: calc(var(--w) * .22); border-radius: 3px; background: linear-gradient(#fff6b0, #f7c948); animation-name: ray; }
-  .part.corazon { background: #ff4fa3; clip-path: path('M6 11 C-4 4 1 -2 6 3 C11 -2 16 4 6 11Z'); width: 12px; height: 12px; margin: -6px; transform-origin: center; border-radius: 0; scale: calc(var(--w) / 70); }
-  .part.moneda { background: radial-gradient(circle at 35% 30%, #fff1b0, #e0a400 65%); border: 1.5px solid #a8740b; }
-  .part.espuma { background: #fff; opacity: .9; }
-  .part.onda {
-    left: 50%; top: 30%; width: calc(var(--w) * .9); height: calc(var(--w) * .9); margin: calc(var(--w) * -.45);
-    background: none; border: 3px solid #f7c948; animation-name: wave-ring; animation-duration: 1s;
+  .part.espuma { background: #fffdf0; border: 1.5px solid #f3a712; }
+  .part.hoja { background: radial-gradient(circle at 35% 30%, #a5ff8f, #36a62e 70%); border-radius: 0 70% 0 70%; }
+  .part.nota {
+    width: auto; height: auto; margin: 0; background: none; border-radius: 0;
+    color: #ffe270; font-size: max(14px, calc(var(--w) * .22)); font-weight: 700; text-shadow: 0 2px 4px rgba(0, 0, 0, .55);
   }
+  .part.tarjeta { width: calc(var(--w) * .09); height: calc(var(--w) * .13); border-radius: 2px; background: linear-gradient(135deg, #ff6b1a 50%, #ffe63b 50%); border: 1px solid #241040; }
+  .part.vapor {
+    width: calc(var(--w) * .26); height: calc(var(--w) * .26); margin: calc(var(--w) * -.13);
+    background: none; border: 2.5px solid rgba(130, 255, 180, .82); animation-name: vapor-up; animation-duration: 1.25s;
+  }
+  .part.moneda { background: radial-gradient(circle at 35% 30%, #fff1b0, #e0a400 65%); border: 1.5px solid #a8740b; }
 
   @keyframes breathe { 50% { transform: scaleY(1.025) scaleX(.99); } }
   @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
@@ -326,7 +567,6 @@
   @keyframes twinkle { from { transform: scale(.5); opacity: .4; } to { transform: scale(1.15); opacity: 1; } }
   @keyframes zz { 0% { opacity: 0; transform: translateY(4px); } 30%, 70% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
   @keyframes wave { from { transform: rotate(-18deg); } to { transform: rotate(16deg); } }
-  @keyframes swing { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
   @keyframes crown { from { opacity: 0; } }
 
   @keyframes r-hop {
@@ -337,29 +577,30 @@
   }
   @keyframes r-tick { 35% { transform: translateY(-14%) scale(.96, 1.05); } 70% { transform: translateY(0) scale(1.05, .95); } }
   @keyframes r-drink {
-    20%, 60% { transform: rotate(-32deg) translateX(-6%); }
+    20%, 60% { transform: rotate(-28deg) translateX(-6%); }
     70% { transform: rotate(0) translateY(-12%); } 78% { transform: translateY(0); }
     86% { transform: translateY(-8%); } 94% { transform: translateY(0); }
   }
-  @keyframes r-float { 40%, 70% { transform: translateY(calc(-22% * var(--amp))); filter: drop-shadow(0 0 16px #fff6b0); } }
-  @keyframes r-spin { 0% { transform: perspective(400px) rotateY(0); } 70% { transform: perspective(400px) rotateY(calc(720deg * var(--amp))) translateY(-20%); } 100% { transform: perspective(400px) rotateY(calc(720deg * var(--amp))); } }
-  @keyframes r-flip { 0% { transform: perspective(400px) rotateX(0); } 50% { transform: perspective(400px) translateY(-30%) rotateX(180deg); } 100% { transform: perspective(400px) rotateX(360deg); } }
+  @keyframes r-float { 40%, 70% { transform: translateY(calc(-22% * var(--amp))) rotate(6deg); } }
+  @keyframes r-spin { 0% { transform: perspective(400px) rotateY(0); } 70% { transform: perspective(400px) rotateY(calc(720deg * var(--amp))) translateY(-18%); } 100% { transform: perspective(400px) rotateY(calc(720deg * var(--amp))); } }
   @keyframes r-shake {
     10%, 30%, 50% { transform: translateX(-5%) rotate(-5deg); } 20%, 40% { transform: translateX(5%) rotate(5deg); }
-    65% { transform: translateY(calc(-25% * var(--amp))); } 80% { transform: none; }
+    65% { transform: translateY(calc(-22% * var(--amp))); } 80% { transform: none; }
   }
-  @keyframes r-ring { 15% { transform: rotate(22deg); } 35% { transform: rotate(-20deg); } 55% { transform: rotate(15deg); } 75% { transform: rotate(-9deg); } }
-  @keyframes halo { to { stroke-width: 7; filter: drop-shadow(0 0 6px #fff6b0); } }
-  @keyframes cork { 45% { transform: none; } 60% { transform: translate(8px, -60px) rotate(200deg); opacity: 1; } 100% { transform: translate(14px, -40px) rotate(400deg); opacity: 0; } }
+  @keyframes r-ring { 15% { transform: rotate(20deg); } 35% { transform: rotate(-18deg); } 55% { transform: rotate(14deg); } 75% { transform: rotate(-8deg); } }
+  @keyframes cap-pop { 40% { transform: none; } 60% { transform: translate(8px, -55px) rotate(180deg); opacity: 1; } 100% { transform: translate(14px, -36px) rotate(360deg); opacity: 0; } }
+  @keyframes slide-pump { from { transform: translate(0, 0); } to { transform: translate(8px, -2.5px); } }
   @keyframes bubble { from { transform: translate(-50%, 30%) scale(.3); opacity: 0; } 15% { transform: translate(-50%, 0) scale(1); opacity: 1; } 80% { opacity: 1; } to { opacity: 0; transform: translate(-50%, -20%); } }
   @keyframes fly {
     from { transform: rotate(var(--a)) translateX(0) scale(.4); opacity: 1; }
     70% { opacity: 1; }
     to { transform: rotate(var(--a)) translateX(calc(var(--w) * var(--dist))) scale(1); opacity: 0; }
   }
-  @keyframes ray { from { transform: rotate(var(--a)) translateY(0) scaleY(.3); opacity: 0; } 30% { opacity: 1; } to { transform: rotate(var(--a)) translateY(calc(var(--w) * -.6)) scaleY(1); opacity: 0; } }
+  @keyframes vapor-up {
+    from { transform: translateY(0) scale(.35); opacity: .95; }
+    to { transform: translateY(calc(var(--w) * -.95)) scale(1.55); opacity: 0; }
+  }
   @keyframes fade { 10%, 80% { opacity: 1; } from, to { opacity: 0; } }
-  @keyframes wave-ring { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
 
   @media (prefers-reduced-motion: reduce) {
     .pj :global(*), .pj { animation: none !important; }

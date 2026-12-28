@@ -27,7 +27,7 @@
 
   // ---- escenario de ensayo ----
   const AMIGOS = [
-    { id: 'gato', nombre: 'Marta' }, { id: 'cava', nombre: 'Luis' }, { id: 'uva', nombre: 'Ana' }, { id: 'campana', nombre: 'Pepe' },
+    { id: 'gato', nombre: 'Marta' }, { id: 'anis', nombre: 'Luis' }, { id: 'cerveza', nombre: 'Ana' }, { id: 'trombon', nombre: 'Pepe' },
   ];
   let bola = $state(15);
   let escenarioEl = $state<HTMLElement | null>(null);

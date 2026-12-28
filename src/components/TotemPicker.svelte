@@ -24,7 +24,7 @@
 <style>
   .picker { border: 0; padding: 0; margin: 1rem 0 0; }
   legend { font-weight: 600; margin-bottom: .55rem; padding: 0; color: var(--gold-2); }
-  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .45rem; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .45rem; }
   .opt {
     position: relative; padding-top: 1.45rem !important; display: grid; justify-items: center; gap: .25rem;
     padding: .5rem .25rem .55rem; border-radius: 15px; cursor: pointer;
