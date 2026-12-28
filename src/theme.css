@@ -1,27 +1,34 @@
 /* =========================================================
-   TEMA — modificar aquí colores, tipografías y efectos.
-   Todos los componentes usan estas variables.
+   TEMA — Gala Art Déco Nocturna.
+   Todos los componentes comparten estas variables.
    ========================================================= */
 :root {
-  --bg-1: #0a0520;
-  --bg-2: #24093f;
-  --bg-3: #3d0f4f;
-  --surface: rgba(255, 255, 255, 0.07);
-  --surface-strong: rgba(255, 255, 255, 0.13);
-  --border: rgba(255, 255, 255, 0.16);
+  --bg-0: #060312;
+  --bg-1: #0c0521;
+  --bg-2: #1f0838;
+  --bg-3: #390e4c;
+  --surface: rgba(255, 248, 234, 0.065);
+  --surface-strong: rgba(255, 248, 234, 0.13);
+  --surface-elevated: rgba(28, 11, 52, 0.84);
+  --border: rgba(255, 245, 224, 0.15);
+  --border-gold: rgba(247, 201, 72, 0.34);
   --text: #fff8ea;
-  --text-dim: #cbbfe0;
+  --text-dim: #cabee0;
   --gold: #f7c948;
-  --gold-2: #ffe08a;
-  --gold-3: #b8860b;
+  --gold-2: #ffe599;
+  --gold-3: #b37d08;
   --pink: #ff4fa3;
   --cyan: #3be8ff;
   --green: #3ddc84;
   --red: #ff5c6c;
   --font-display: 'Bungee', 'Fredoka Variable', system-ui, sans-serif;
   --font-body: 'Fredoka Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --radius: 18px;
-  --shadow-glow: 0 0 24px rgba(247, 201, 72, 0.45);
+  --radius: 20px;
+  --radius-sm: 12px;
+  --shadow-glow: 0 0 28px rgba(247, 201, 72, 0.42);
+  --shadow-card: 0 18px 46px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 248, 234, 0.12);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.2, 1.35, 0.4, 1);
   /* bola del bombo */
   --ball-1: #fff6d5;
   --ball-2: #f7c948;

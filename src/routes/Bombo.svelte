@@ -27,6 +27,7 @@
   import Premios, { type PasoPremios } from '../components/Premios.svelte';
   import { calcularPremios, juntar, type Premio } from '../lib/premios';
   import { totemDef, totemStatus } from '../lib/totems';
+  import { sfx } from '../lib/sfx';
 
   let { slug }: { slug: string } = $props();
 
@@ -48,6 +49,9 @@
   let verifyN = $state<number | null>(null);
   let wasPausedBeforeVerify = false;
   let celebration = $state<string | null>(null);
+  let celebrationTotem = $state<string | null>(null);
+  let sfxMuted = $state(sfx.muted);
+  let rxCount = $state(0);
   let showControls = $state(true);
   let hideControlsTimer: ReturnType<typeof setTimeout> | undefined;
   // Tiempo real (opcional: la partida no depende de él)
@@ -60,8 +64,8 @@
   let activos = $state<Record<number, boolean>>({});
   let reacSeq = 0;
   let reacTimes: number[] = [];
-  // Presentador: activo por defecto (?presentador=0 lo oculta); su aspecto y voz se eligen en #/presentador
-  const conPresentador = route.query.presentador !== '0';
+  // Presentador: activo por defecto (?presentador=0 lo oculta); se puede alternar también en directo.
+  let conPresentador = $state(route.query.presentador !== '0');
   const presCfg = cargarConfig();
   let presDice = $state<string | null>(null);
   const actor = new Actor({ calma: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches });
@@ -204,7 +208,10 @@
   function onSala(e: SalaEvent) {
     if (e.t === 'toque') {
       if (e.n > 0) onToque(e.card, e.n);
-      if (e.rx && e.rx.ball === rxBola) reacciones?.lanzar(e.rx.r);
+      if (e.rx && e.rx.ball === rxBola) {
+        reacciones?.lanzar(e.rx.r);
+        rxCount += e.rx.r.reduce((a, b) => a + b, 0);
+      }
       return;
     }
     if (e.t !== 'canto') return;
@@ -224,6 +231,7 @@
       openVerify(e.card);
       cantoAbierto = e.card;
     }
+    if (phase !== 'play' || paused) sfx.canto();
   }
 
   // ---------- presentador ----------
@@ -333,7 +341,12 @@
   const fuera = $derived((phase === 'extract' && !saliendo) || (phase === 'reveal' && !current));
   const ballSize = $derived(Math.round(Math.min(300, drumW * 0.78)));
   const history = $derived(drawn.slice().reverse().slice(0, 3));
-  const aUna = $derived(fila.filter((t) => t.status.mood === 'cerca').length);
+  const aUnaList = $derived(fila.filter((t) => t.status.mood === 'cerca'));
+  const aUna = $derived(aUnaList.length);
+  const bingoWinnerRows = $derived((g?.bingoWinners ?? []).map((n) => ({
+    number: n,
+    row: cardRows.find((r) => r.number === n),
+  })));
 
   async function acquireWakeLock() {
     if (!wakeLockWanted || document.visibilityState !== 'visible') return;
@@ -347,6 +360,7 @@
   // cuenta atrás → extracción (se canta el número: es cuando se marca) →
   //   con contenido: reproducción → revelado del título;  sin contenido: solo el número.
   async function begin() {
+    sfx.unlock();
     if (!g) { g = newGame(slug, event!.card_seed!); persist(); }
     wakeLockWanted = true;
     await acquireWakeLock();
@@ -369,7 +383,8 @@
     const n = settings.countdownSeconds;
     if (n <= 0) { extract(); return; }
     count = n;
-    const step = () => { if (count <= 1) { extract(); return; } count--; startTimer(1000, step); };
+    sfx.tick(count, aUna > 0);
+    const step = () => { if (count <= 1) { extract(); return; } count--; sfx.tick(count, aUna > 0); startTimer(1000, step); };
     startTimer(1000, step);
   }
   function extract() {
@@ -399,7 +414,9 @@
     if (b) boca = b;
     saliendo = false;
     rxBola = null;
+    rxCount = 0;
     saltanCon(bola);
+    sfx.pop(!!ESPECIALES[bola]);
     if (conPresentador) tick().then(() => { ubicar(); actor.bola(); presentar('bola', varsBola(bola), 1, { numero: actor.puntos.bola }); });
     if (!ESPECIALES[bola]) burst(0.3);
     startTimer(duracionSalida(bola, !!current), afterExtract);
@@ -520,6 +537,8 @@
     mediaEl?.pause();
     phase = 'reveal';
     rxBola = currentBall;
+    rxCount = 0;
+    sfx.reveal();
     burst(0.35);
     actor.volver();
     if (current.item.uploader_name && Math.random() < 0.5) { actor.revelado(); presentar('revelado', { quien: current.item.uploader_name.trim() }); }
@@ -565,10 +584,11 @@
   let frasePremio: ReturnType<typeof setTimeout> | undefined;
   function onPremio(paso: PasoPremios, p: Premio | null) {
     clearTimeout(frasePremio); // si se avanza deprisa, que no llegue tarde la del anterior
-    if (paso === 'sobre') { callar(); return; }
+    if (paso === 'sobre') { callar(); sfx.sobre(); return; }
     if (paso === 'inicio') { actor.volver(); actor.irA(0); presentar('premios', {}, 3); return; }
-    if (paso === 'fin') { stopFireworks?.(); stopFireworks = fireworks(5000); presentar('premiosFin', {}, 3); return; }
+    if (paso === 'fin') { sfx.bingo(); stopFireworks?.(); stopFireworks = fireworks(5000); presentar('premiosFin', {}, 3); return; }
     if (!p) return;
+    sfx.premio();
     burst(0.6);
     for (const w of p.ganadores) if (w.card != null) reaccionar(w.card, { n: 3 });
     const nombre = juntar(p.ganadores.map((w) => (w.card != null ? nombreDe(w.card) : w.nombre.split(/\s+/)[0])));
@@ -603,6 +623,7 @@
   function closeVerify() {
     // Cerrada sin premio la comprobación que abrió un canto, y el cartón no cumple: falsa alarma.
     if (cantoAbierto != null && verifyN === cantoAbierto && vCheck && !(playingFor === 'LÍNEA' ? vCheck.line : vCheck.bingo)) {
+      sfx.falsa();
       actor.falsa();
       presentar('falsa', {}, 2);
     }
@@ -623,6 +644,8 @@
     if (kind === 'line') g.lineAt ??= drawn.length;
     persist();
     celebration = `${kind === 'line' ? '¡LÍNEA!' : '¡BINGO!'} Cartón nº ${verifyN}${vRow?.player_name ? ` · ${vRow.player_name}` : ''}`;
+    celebrationTotem = vRow?.totem && totemDef(vRow.totem) ? vRow.totem : null;
+    if (kind === 'bingo') sfx.bingo(); else sfx.linea();
     stopFireworks?.();
     stopFireworks = fireworks(kind === 'bingo' ? 7000 : 3500);
     const quien = puntoCarton(verifyN);
@@ -634,10 +657,11 @@
     presentar(kind === 'line' ? 'linea' : 'bingo', { nombre: nombreDe(verifyN) }, 3, { nombre: quien });
     cantoAbierto = null;
     verifyOpen = false;
-    if (kind === 'bingo') { celebration = null; clearTimer(); clearInterval(vigia); mediaEl?.pause(); paused = false; phase = 'finished'; }
+    if (kind === 'bingo') { celebration = null; celebrationTotem = null; clearTimer(); clearInterval(vigia); mediaEl?.pause(); paused = false; phase = 'finished'; }
     else {
       lineCelebrationTimer = setTimeout(() => {
         celebration = null;
+        celebrationTotem = null;
         if (!verifyOpen && !wasPausedBeforeVerify && paused) togglePause();
       }, 4000);
     }
@@ -705,7 +729,7 @@
 
 <svelte:window onkeydown={onKey} onmousemove={poke} />
 
-<div class="bombo" class:paused>
+<div class="bombo" class:paused data-phase={phase} data-tension={aUna > 0 && phase !== 'ready' && phase !== 'finished' ? 'high' : 'normal'}>
   <section class="stage" bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style="--fila-h:{filaH}px; --pres-w:{presW}px">
     {#if g && !premios && phase !== 'loading' && phase !== 'ready' && phase !== 'error'}
       <div class="topbar">
@@ -783,6 +807,7 @@
     {:else if phase === 'play' && current && currentBall != null}
       <div class="media">
         {#if isAV && current.item.kind === 'video'}
+          {#if current.thumbUrl}<img class="ambient" src={current.thumbUrl} alt="" aria-hidden="true" />{/if}
           <!-- svelte-ignore a11y_media_has_caption -->
           <video bind:this={mediaEl} src={current.mediaUrl} playsinline preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></video>
         {:else if isAV}
@@ -790,11 +815,27 @@
             <audio bind:this={mediaEl} src={current.mediaUrl ?? cancionUrl} preload="auto" ontimeupdate={onMediaTime} onended={reveal} onerror={cortar}></audio>
           {/if}
           {#if current.item.deezer_id != null}<div class="sello"><LogoDeezer alto={30} /></div>{/if}
-          <div class="eq" aria-hidden="true">{#each Array(9) as _, i (i)}<span style="--i:{i}"></span>{/each}</div>
-          <p class="question">🎵 ¿Qué suena?</p>
+          <div class="audio-stage">
+            <div class="vinyl-wrap">
+              <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="track" cx="60" cy="60" r="56" />
+                <circle class="fill" cx="60" cy="60" r="56" style="stroke-dashoffset:{351.86 * (1 - tProgress)}" />
+              </svg>
+              <div class="vinyl" aria-hidden="true">
+                <span class="grooves"></span>
+                <span class="label"><span>?</span></span>
+              </div>
+            </div>
+            <div class="eq" aria-hidden="true">{#each Array(9) as _, i (i)}<span style="--i:{i}"></span>{/each}</div>
+            <p class="question">🎵 ¿Qué suena?</p>
+          </div>
         {:else if current.item.kind === 'text'}
-          <blockquote class="quote">“{current.item.text_content}”</blockquote>
+          <div class="quote-stage">
+            <span class="qmark" aria-hidden="true">“</span>
+            <blockquote class="quote">“{current.item.text_content}”</blockquote>
+          </div>
         {:else if previewImg}
+          <img class="ambient" src={previewImg} alt="" aria-hidden="true" />
           <img class="kenburns" src={previewImg} alt="" />
           {#if !current.playable}<p class="warn floating">No se puede reproducir este {current.item.kind === 'video' ? 'vídeo' : 'audio'} aquí.</p>{/if}
         {:else}
@@ -813,16 +854,22 @@
               <img src={current.thumbUrl} alt="" onerror={() => (portadaRota = true)} />
               <span class="bola"><Ball number={currentBall} size={120} /></span>
             </div>
+          {:else if current.item.deezer_id == null && current.thumbUrl}
+            <div class="pop reveal-frame">
+              <img src={current.thumbUrl} alt="" />
+              <span class="bola"><Ball number={currentBall} size={122} /></span>
+            </div>
           {:else}
-            {@const mini = current.item.deezer_id != null ? null : current.thumbUrl}
-            <div class="pop"><Ball number={currentBall} thumbUrl={mini} size={230} /></div>
-            {#if mini}<div class="bignum">{currentBall}</div>{/if}
+            <div class="pop"><Ball number={currentBall} size={230} /></div>
           {/if}
           <h2 class="title">{current.item.title.replace(' – ', '\u00a0– ')}</h2>
           {#if current.cancion && !tituloCompleto(current.item.title, current.cancion)}
             <p class="pista">{current.cancion.titulo} – {current.cancion.artista}</p>
           {/if}
-          {#if current.item.uploader_name}<p class="hint">Subido por {current.item.uploader_name}</p>{/if}
+          <div class="reveal-meta">
+            {#if current.item.uploader_name}<span class="chip">Subido por {current.item.uploader_name}</span>{/if}
+            {#if rxCount > 0}<span class="chip rx-chip">✨ {rxCount} {rxCount === 1 ? 'reacción' : 'reacciones'}</span>{/if}
+          </div>
           {#if sinSonido}<p class="hint">No se ha podido reproducir la canción.</p>{/if}
           {#if mediaErrNote}<p class="hint">{mediaErrNote}</p>{/if}
           {#if current.item.deezer_id != null}<LogoDeezer alto={26} />{/if}
@@ -837,19 +884,35 @@
         {/if}
       </div>
     {:else if phase === 'finished'}
-      <div class="center">
+      <div class="center bingo-gala" style:padding-left={conPresentador ? `${presW}px` : null}>
+        {#if bingoWinnerRows.some((w) => w.row?.totem && totemDef(w.row.totem))}
+          <div class="bingo-cast">
+            {#each bingoWinnerRows as w (w.number)}
+              {#if w.row?.totem && totemDef(w.row.totem)}
+                <Personaje id={w.row.totem} mood="racha" crown="bingo" size={140} react={{ seq: 1, n: 4, say: '¡BINGO!' }} />
+              {/if}
+            {/each}
+          </div>
+        {/if}
         <h1 class="big">¡BINGO!</h1>
         <p class="winners">Cartón{g!.bingoWinners.length > 1 ? 'es' : ''} nº {g!.bingoWinners.join(', ')}</p>
         {#if winnerNames}<p class="names">{winnerNames}</p>{/if}
         <p class="hint">¡Feliz Año Nuevo!</p>
-        {#if hayPremios}<button onclick={entregar}>Entregar los premios</button>{/if}
+        {#if hayPremios}<button class="start" onclick={entregar}>Entregar los premios</button>{/if}
       </div>
     {/if}
 
     {#if paused && !verifyOpen}
       <button class="pause-overlay" onclick={togglePause}>{needsGesture ? '▶ Pulsa para reproducir' : '⏸ Pausa'}</button>
     {/if}
-    {#if celebration}<div class="celebration">{celebration}</div>{/if}
+    {#if celebration}
+      <div class="celebration">
+        {#if celebrationTotem}
+          <span class="cel-pj"><Personaje id={celebrationTotem} mood="racha" crown="linea" size={120} react={{ seq: 1, n: 3, say: '¡LÍNEA!' }} /></span>
+        {/if}
+        <span class="cel-txt">{celebration}</span>
+      </div>
+    {/if}
     {#if cantos.length}
       <div class="cantos" aria-live="polite">{#each cantos as c (c.id)}<div class="canto">{c.text}</div>{/each}</div>
     {/if}
@@ -885,18 +948,29 @@
         <button class="secondary small" onclick={skip} title="→">⏭ Siguiente</button>
         <button class="secondary small" onclick={replay} title="R" disabled={!current}>🔁 Repetir</button>
         <button class="pink small" onclick={() => openVerify()} title="V">✅ Comprobar cartón</button>
+        <button class="secondary small" onclick={() => (sfxMuted = sfx.toggle())} title="Sonidos de plató" aria-label={sfxMuted ? 'Activar sonidos de plató' : 'Silenciar sonidos de plató'}>{sfxMuted ? '🔇' : '🔊'}</button>
+        <button class="secondary small" onclick={() => { conPresentador = !conPresentador; if (!conPresentador) callar(); }} title="Mostrar u ocultar presentador" aria-label={conPresentador ? 'Ocultar presentador' : 'Mostrar presentador'}>{conPresentador ? '🎭' : '🎭✕'}</button>
         <button class="secondary small" onclick={fullscreen} title="F">⛶</button>
       </div>
     {/if}
   </section>
 
-  <aside class="side">
+  <aside class="side" class:dim={phase === 'play'}>
     <h3>Tablero <span class="chip">{drawn.length} / {TOTAL_BALLS}</span></h3>
+    <div class="side-bar" aria-hidden="true"><div style="width:{(drawn.length / TOTAL_BALLS) * 100}%"></div></div>
     <div class="board">
       {#each ALL_BALLS as n (n)}
         <div class="cell" class:on={drawnSet.has(n)} class:just={n === currentBall && phase !== 'finished'}>{n}</div>
       {/each}
     </div>
+    {#if aUnaList.length && phase !== 'finished'}
+      <div class="radar">
+        <span class="radar-tit">🔥 A una de {playingFor.toLowerCase()}</span>
+        <div class="radar-chips">
+          {#each aUnaList.slice(0, 6) as t (t.number)}<span class="chip hot">{t.name}</span>{/each}
+        </div>
+      </div>
+    {/if}
     {#if history.length}
       <h3>Últimas bolas</h3>
       <div class="history">
@@ -946,8 +1020,27 @@
 {/if}
 
 <style>
-  .bombo { display: grid; grid-template-columns: 1fr clamp(200px, 15vw, 290px); height: 100vh; height: 100dvh; overflow: hidden; }
+  .bombo { display: grid; grid-template-columns: 1fr clamp(210px, 15.5vw, 296px); height: 100vh; height: 100dvh; overflow: hidden; }
   .stage { position: relative; display: grid; place-items: center; overflow: hidden; }
+  /* Iluminación reactiva de plató según fase y tensión */
+  .stage::before {
+    content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    background: radial-gradient(ellipse 68% 58% at 50% 44%, rgba(247, 201, 72, .12), transparent 72%);
+    transition: opacity .6s var(--ease-out), background .6s var(--ease-out);
+  }
+  .bombo[data-tension='high'] .stage::before {
+    background:
+      radial-gradient(ellipse 75% 60% at 50% 46%, rgba(255, 79, 163, .22), transparent 70%),
+      radial-gradient(ellipse 46% 42% at 50% 46%, rgba(247, 201, 72, .16), transparent 68%);
+    animation: tension-glow 2.2s ease-in-out infinite alternate;
+  }
+  .bombo[data-phase='play'] .stage::before { opacity: 0; }
+  .bombo[data-phase='reveal'] .stage::before,
+  .bombo[data-phase='finished'] .stage::before {
+    background: radial-gradient(ellipse 65% 55% at 50% 42%, rgba(247, 201, 72, .22), rgba(255, 79, 163, .08) 45%, transparent 72%);
+  }
+  @keyframes tension-glow { from { opacity: .65; } to { opacity: 1; } }
+
   /* Por encima de las reacciones, que suben por detrás del texto */
   .center { position: relative; z-index: 1; display: grid; justify-items: center; gap: 1rem; text-align: center; padding: 2rem 2rem calc(var(--fila-h) + 1rem); }
   .big { font-size: clamp(2.5rem, 6vw, 5rem); margin: 0; }
@@ -983,54 +1076,143 @@
   .corner { position: absolute; top: 4.5rem; left: 1.5rem; z-index: 2; }
   @keyframes fadeup { from { transform: translateY(20px); opacity: 0; } }
 
-  .media { position: absolute; inset: 0; display: grid; place-items: center; background: #000; }
-  .media video, .media img { width: 100%; height: 100%; object-fit: contain; }
+  .media {
+    position: absolute; inset: 0; display: grid; place-items: center; background: #05020d; overflow: hidden;
+    animation: media-in .42s var(--ease-out) both;
+  }
+  @keyframes media-in { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+  .ambient {
+    position: absolute; inset: -10%; width: 120%; height: 120%; object-fit: cover;
+    filter: blur(44px) saturate(1.45) brightness(.38); pointer-events: none; z-index: 0;
+  }
+  .media video, .media img:not(.ambient) { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; }
   .kenburns { animation: kb 14s ease-out both; }
-  @keyframes kb { from { transform: scale(1); } to { transform: scale(1.12); } }
-  .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255,255,255,.1); }
+  @keyframes kb { from { transform: scale(1); } to { transform: scale(1.1); } }
+  .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: rgba(255,255,255,.12); z-index: 3; }
   .ask {
-    position: absolute; top: 4.2rem; left: 50%; transform: translateX(-50%); font-family: var(--font-display);
-    background: rgba(0,0,0,.55); padding: .3em 1em; border-radius: 999px; color: var(--gold); font-size: 1.3rem;
+    position: absolute; top: 4.2rem; left: 50%; transform: translateX(-50%); z-index: 3; font-family: var(--font-display);
+    background: rgba(10, 4, 24, .68); border: 1px solid var(--border-gold); backdrop-filter: blur(10px);
+    padding: .32em 1.15em; border-radius: 999px; color: var(--gold-2); font-size: 1.25rem;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
   }
-  .sello { position: absolute; top: 4.5rem; right: 1.5rem; z-index: 2; }
-  .question { font-family: var(--font-display); font-size: 2.2rem; color: var(--gold); }
+  .sello { position: absolute; top: 4.5rem; right: 1.5rem; z-index: 3; }
+  .question { font-family: var(--font-display); font-size: 2rem; color: var(--gold-2); margin: 0; text-shadow: 0 4px 18px rgba(0, 0, 0, .5); }
+
+  /* Escenario musical (vinilo misterioso + ecualizador + progreso circular) */
+  .audio-stage {
+    position: relative; z-index: 1; display: grid; justify-items: center; gap: 1.3rem;
+    padding-bottom: calc(var(--fila-h) * .35);
+  }
+  .vinyl-wrap { position: relative; width: min(300px, 34vh); height: min(300px, 34vh); display: grid; place-items: center; }
+  .ring { position: absolute; inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 3.5; }
+  .ring .track { stroke: rgba(255, 255, 255, .12); }
+  .ring .fill { stroke: var(--gold); stroke-dasharray: 351.86; stroke-linecap: round; transition: stroke-dashoffset .25s linear; filter: drop-shadow(0 0 8px rgba(247, 201, 72, .55)); }
+  .vinyl {
+    position: relative; width: 100%; height: 100%; border-radius: 50%;
+    background:
+      conic-gradient(from 40deg, rgba(255, 255, 255, .14) 0 18deg, transparent 36deg 180deg, rgba(255, 255, 255, .12) 198deg 216deg, transparent 234deg),
+      radial-gradient(circle, #181024 0 28%, #0a0612 30% 100%);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .75), inset 0 0 0 2px rgba(247, 201, 72, .25);
+    display: grid; place-items: center;
+    animation: vinyl-spin 5.5s linear infinite;
+  }
+  .vinyl .grooves {
+    position: absolute; inset: 7%; border-radius: 50%;
+    background: repeating-radial-gradient(circle, transparent 0 4px, rgba(255, 248, 234, .06) 4.5px 5.5px);
+  }
+  .vinyl .label {
+    position: relative; width: 36%; height: 36%; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #ffe9a8, var(--gold) 65%, var(--gold-3));
+    box-shadow: 0 0 0 4px rgba(10, 5, 24, .7), inset 0 2px 6px rgba(255, 255, 255, .5);
+    display: grid; place-items: center;
+  }
+  .vinyl .label span { font-family: var(--font-display); font-size: clamp(2rem, 5vh, 3.4rem); color: #241040; line-height: 1; }
+  @keyframes vinyl-spin { to { transform: rotate(360deg); } }
+
+  /* Tarjeta editorial para citas / textos */
+  .quote-stage {
+    position: relative; z-index: 1; width: min(920px, 84%); padding: clamp(2rem, 5vh, 3.8rem) clamp(2rem, 5vw, 4rem);
+    border-radius: 28px;
+    background: linear-gradient(155deg, rgba(44, 15, 76, .88), rgba(14, 6, 30, .94));
+    border: 1px solid var(--border-gold);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 235, 170, .25);
+    animation: fadeup .55s var(--ease-out) both;
+  }
+  .qmark {
+    position: absolute; left: 1.4rem; top: -.35rem; font-family: Georgia, serif; font-size: 6rem; line-height: 1;
+    color: rgba(247, 201, 72, .22); pointer-events: none;
+  }
   .quote {
-    margin: 0 8%; font-size: clamp(1.8rem, 4.5vw, 4rem); line-height: 1.25; text-align: center; color: var(--gold-2);
-    font-weight: 600; animation: fadeup .8s both;
+    margin: 0; font-size: clamp(1.7rem, 4vw, 3.4rem); line-height: 1.28; text-align: center; color: var(--gold-2);
+    font-weight: 600; text-wrap: balance;
   }
-  .eq { display: flex; gap: 12px; align-items: flex-end; height: 40vh; }
+  .eq { display: flex; gap: 10px; align-items: flex-end; height: min(86px, 11vh); }
   .eq span {
-    width: 34px; border-radius: 8px; background: linear-gradient(0deg, var(--pink), var(--gold));
-    animation: eq .9s ease-in-out infinite alternate; animation-delay: calc(var(--i) * -.13s); height: 20%;
+    width: 14px; border-radius: 999px; background: linear-gradient(0deg, var(--pink), var(--gold));
+    animation: eq .82s ease-in-out infinite alternate; animation-delay: calc(var(--i) * -.13s); height: 20%;
   }
   .paused .eq span,
+  .paused .vinyl,
   .paused .kenburns,
   .paused .count,
   .paused :global(.salida),
   .paused :global(.salida *) { animation-play-state: paused; }
   @keyframes eq { to { height: 100%; } }
-  .floating { position: absolute; bottom: 2rem; }
+  .floating { position: absolute; bottom: 2rem; z-index: 3; }
 
-  .reveal .title { max-width: min(60vw, 760px); text-wrap: balance; font-size: clamp(2rem, 4.5vw, 3.6rem); margin: .5rem 0 0; color: var(--text); animation: fadeup .6s .3s both; }
-  .disco { position: relative; margin: 0 40px 24px 0; }
-  .disco img { display: block; width: min(260px, 26vh); aspect-ratio: 1; object-fit: cover; border-radius: 18px; box-shadow: 0 14px 50px rgba(0, 0, 0, .55); }
-  .disco .bola { position: absolute; right: -48px; bottom: -28px; }
-  .pista { margin: 0; font-size: clamp(1.3rem, 2.4vw, 2rem); font-weight: 600; color: var(--gold-2); animation: fadeup .6s .45s both; }
+  .reveal { animation: reveal-in .5s var(--ease-out) both; }
+  @keyframes reveal-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+  .reveal .title { max-width: min(62vw, 780px); text-wrap: balance; font-size: clamp(2rem, 4.4vw, 3.5rem); margin: .4rem 0 0; color: var(--text); animation: fadeup .55s .22s both; }
+  .disco, .reveal-frame { position: relative; margin: 0 42px 24px 0; }
+  .disco img {
+    display: block; width: min(270px, 28vh); aspect-ratio: 1; object-fit: cover; border-radius: 20px;
+    border: 2px solid var(--border-gold);
+    box-shadow: 0 18px 56px rgba(0, 0, 0, .6), 0 0 36px rgba(247, 201, 72, .2);
+  }
+  .reveal-frame img {
+    display: block; max-width: min(460px, 46vw); max-height: min(310px, 32vh); width: auto; height: auto; object-fit: contain;
+    border-radius: 20px; border: 2px solid var(--border-gold); background: rgba(0, 0, 0, .4);
+    box-shadow: 0 18px 56px rgba(0, 0, 0, .6), 0 0 34px rgba(247, 201, 72, .18);
+  }
+  .disco .bola, .reveal-frame .bola { position: absolute; right: -48px; bottom: -28px; }
+  .pista { margin: 0; font-size: clamp(1.25rem, 2.3vw, 1.95rem); font-weight: 600; color: var(--gold-2); animation: fadeup .55s .35s both; }
+  .reveal-meta { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; animation: fadeup .5s .45s both; }
+  .rx-chip { background: rgba(255, 79, 163, .22); border-color: rgba(255, 79, 163, .5); color: #ffd4eb; }
+  .bingo-gala { gap: .8rem; }
+  .bingo-cast { display: flex; gap: 1.4rem; justify-content: center; align-items: flex-end; margin-bottom: .3rem; }
   .winners { font-family: var(--font-display); font-size: 2.5rem; color: var(--gold-2); margin: 0; }
   .names { font-size: 2rem; font-weight: 700; margin: 0; }
 
   .pause-overlay {
-    position: absolute; inset: 0; z-index: 5; border-radius: 0; background: rgba(10,5,32,.6); color: var(--gold);
+    position: absolute; inset: 0; z-index: 5; border-radius: 0; background: rgba(8, 3, 24, .68); backdrop-filter: blur(8px); color: var(--gold);
     font-family: var(--font-display); font-size: 3rem; box-shadow: none; justify-content: center;
   }
   .celebration {
-    position: absolute; z-index: 6; top: 40%; left: 50%; transform: translate(-50%, -50%); text-align: center;
-    font-family: var(--font-display); font-size: clamp(2.5rem, 6vw, 5rem); color: var(--gold);
-    text-shadow: 0 0 40px rgba(247,201,72,.9), 0 6px 0 var(--gold-3); animation: countpop 4s ease-out both; width: 90%; line-height: 1.15;
+    position: absolute; z-index: 6; top: 42%; left: 50%; transform: translate(-50%, -50%);
+    display: grid; justify-items: center; gap: .6rem; text-align: center;
+    padding: 1.6rem 2.6rem; border-radius: 28px;
+    background: linear-gradient(160deg, rgba(46, 12, 74, .92), rgba(16, 5, 34, .94));
+    border: 2px solid var(--gold);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .7), 0 0 60px rgba(247, 201, 72, .35);
+    backdrop-filter: blur(12px);
+    animation: cel-pop 4s var(--ease-out) both; width: min(860px, 88%);
+  }
+  .cel-txt {
+    font-family: var(--font-display); font-size: clamp(2rem, 5vw, 4rem); color: var(--gold);
+    text-shadow: 0 0 36px rgba(247, 201, 72, .85), 0 5px 0 var(--gold-3); line-height: 1.15;
+  }
+  @keyframes cel-pop {
+    0% { transform: translate(-50%, -44%) scale(.75); opacity: 0; }
+    12% { transform: translate(-50%, -50%) scale(1.03); opacity: 1; }
+    20%, 84% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+    100% { transform: translate(-50%, -54%) scale(.96); opacity: 0; }
   }
   .controls {
-    position: absolute; bottom: calc(var(--fila-h) + .6rem); left: 50%; transform: translateX(-50%); display: flex; gap: .5rem; z-index: 7;
-    background: rgba(0,0,0,.5); padding: .5rem; border-radius: 999px; opacity: 0; transition: opacity .3s;
+    position: absolute; bottom: calc(var(--fila-h) + .6rem); left: 50%; transform: translateX(-50%); display: flex; gap: .45rem; z-index: 7;
+    background: rgba(12, 5, 28, .76); border: 1px solid var(--border); backdrop-filter: blur(12px);
+    padding: .45rem .55rem; border-radius: 999px; opacity: 0; transition: opacity .3s;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
   }
   .controls.visible { opacity: 1; }
   .controls.abajo { bottom: 1.2rem; }
@@ -1041,12 +1223,26 @@
   .live-ready.on { color: var(--green); }
   .cantos { position: absolute; top: 4.5rem; right: 1.5rem; z-index: 8; display: grid; gap: .5rem; justify-items: end; }
   .canto {
-    background: var(--pink); color: #fff; font-family: var(--font-display); font-size: 1.4rem; padding: .5em 1em;
-    border-radius: 999px; box-shadow: 0 6px 24px rgba(0,0,0,.45); animation: fadeup .4s both;
+    background: linear-gradient(135deg, #ff63b1, var(--pink)); color: #fff; font-family: var(--font-display); font-size: 1.35rem; padding: .5em 1.05em;
+    border-radius: 999px; box-shadow: 0 10px 30px rgba(255, 79, 163, .45); animation: fadeup .4s both;
   }
 
-  .side { background: rgba(0,0,0,.35); border-left: 1px solid var(--border); padding: 1rem; overflow: auto; }
-  .side h3 { font-size: 1rem; display: flex; gap: .5rem; align-items: center; }
+  .side {
+    background: rgba(8, 3, 22, .48); backdrop-filter: blur(10px); border-left: 1px solid var(--border);
+    padding: 1rem; overflow: auto; transition: opacity .45s var(--ease-out);
+  }
+  .side.dim { opacity: .42; }
+  .side h3 { font-size: .95rem; display: flex; gap: .5rem; align-items: center; margin-bottom: .5rem; }
+  .side-bar { height: 5px; border-radius: 999px; background: var(--surface-strong); overflow: hidden; margin-bottom: .75rem; }
+  .side-bar div { height: 100%; background: linear-gradient(90deg, var(--gold), var(--pink)); transition: width .35s var(--ease-out); }
+  .radar {
+    margin: -.3rem 0 1rem; padding: .55rem .65rem; border-radius: 12px;
+    background: rgba(255, 79, 163, .12); border: 1px solid rgba(255, 79, 163, .36);
+    display: grid; gap: .4rem;
+  }
+  .radar-tit { font-size: .78rem; font-weight: 700; color: var(--gold-2); letter-spacing: .02em; }
+  .radar-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .chip.hot { background: rgba(247, 201, 72, .22); border-color: rgba(247, 201, 72, .45); color: #fff6d1; font-size: .76rem; }
   .board { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; margin-bottom: 1.2rem; }
   .board .cell {
     aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: var(--surface);
@@ -1105,7 +1301,10 @@
   }
   @keyframes foco { from { opacity: .55; } to { opacity: 1; } }
   @keyframes latido { 50% { transform: scale(1.07); } }
-  @media (prefers-reduced-motion: reduce) { .foco, .auna { animation: none; } .fila, .sitio { transition: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .foco, .auna, .vinyl, .stage::before, .media, .reveal { animation: none; }
+    .fila, .sitio { transition: none; }
+  }
 
   .modal { position: fixed; inset: 0; z-index: 20; background: rgba(5,2,18,.75); display: grid; place-items: center; padding: 1rem; }
   .box { width: min(760px, 96vw); max-height: 94vh; overflow: auto; background: #1b0b33; }

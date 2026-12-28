@@ -9,6 +9,8 @@
     series?: number;
     marked?: boolean[][];
     winningRows?: number[];
+    /** Filas a un número de completarse según las marcas manuales (resalte sutil en pantalla). */
+    almostRows?: number[];
     eventName?: string;
     interactive?: boolean;
     onToggle?: (row: number, col: number) => void;
@@ -19,7 +21,7 @@
     totem?: string | null;
   }
   let {
-    number, grid, series, marked = [], winningRows = [], eventName = '', interactive = false, onToggle,
+    number, grid, series, marked = [], winningRows = [], almostRows = [], eventName = '', interactive = false, onToggle,
     variant = 'screen', highlight = null, totem = null,
   }: Props = $props();
   const sello = $derived(totemDef(totem));
@@ -46,6 +48,7 @@
             class:sellada={marked[r]?.[c] && sello}
             style:--fondo={marked[r]?.[c] ? sello?.bg : null}
             class:win={winningRows.includes(r)}
+            class:almost={almostRows.includes(r) && !winningRows.includes(r)}
             class:hl={highlight === n}
             disabled={!interactive}
             onclick={() => onToggle?.(r, c)}
@@ -65,28 +68,31 @@
 
 <style>
   .card {
-    background: linear-gradient(180deg, #fffaf0, #fff1cc); color: #2a1236; border-radius: 14px; padding: .5rem;
-    box-shadow: 0 10px 30px rgba(0,0,0,.45), 0 0 0 4px var(--gold);
+    background: linear-gradient(180deg, #fffcf5, #fff0c7); color: #2a1236; border-radius: 16px; padding: .55rem;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .5), 0 0 0 3px var(--gold), inset 0 1px 0 #fff;
   }
-  header { display: flex; gap: .5rem; align-items: center; padding: .1rem .3rem .45rem; }
+  header { display: flex; gap: .5rem; align-items: center; padding: .12rem .35rem .48rem; }
   .title { flex: 1; font-family: var(--font-display); font-size: .95rem; color: #7a1f5c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .series { font-size: .75rem; color: #7a1f5c; opacity: .8; flex: none; }
-  .num { font-family: var(--font-display); color: #fff; background: #7a1f5c; border-radius: 999px; padding: .1em .7em; font-size: .9rem; flex: none; }
+  .num { font-family: var(--font-display); color: #fff; background: linear-gradient(135deg, #8e2269, #631348); border-radius: 999px; padding: .12em .72em; font-size: .88rem; flex: none; }
   .grid { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 3px; }
   .cell {
-    all: unset; position: relative; aspect-ratio: 1 / 1.15; display: grid; place-items: center; text-align: center;
-    background: #fff; border: 2px solid #e6c56a; border-radius: 7px; overflow: hidden;
+    all: unset; position: relative; aspect-ratio: 1 / 1.14; display: grid; place-items: center; text-align: center;
+    background: #fff; border: 2px solid #e6c56a; border-radius: 8px; overflow: hidden;
     font-family: var(--font-display); font-size: clamp(.95rem, 4.6vw, 1.7rem); line-height: 1; color: #2a1236;
-    transition: transform .1s;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+    transition: transform .1s var(--ease-out), border-color .18s, background .18s, box-shadow .18s;
   }
   .cell.empty {
     border-color: transparent;
-    background: repeating-linear-gradient(45deg, #7a1f5c 0 6px, #8d2a6d 6px 12px);
+    background: repeating-linear-gradient(45deg, #7a1f5c 0 6px, #8f2d6e 6px 12px);
     opacity: .9;
   }
   .cell:not(:disabled):not(.empty) { cursor: pointer; }
-  .cell:not(:disabled):active { transform: scale(.92); }
+  .cell:not(:disabled):focus-visible { outline: 3px solid var(--cyan); outline-offset: -2px; z-index: 2; }
+  .cell:not(:disabled):active { transform: scale(.91); }
   .cell.marked { background: #ffd9ec; border-color: var(--pink); color: #7a1f5c; }
+  .cell.almost { border-color: #d98c00; box-shadow: inset 0 0 0 1px rgba(247, 201, 72, .5); }
   .cell.win { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
   .cell.hl { outline: 3px solid var(--gold-3, #c98a00); outline-offset: -3px; }
   .n { position: relative; z-index: 1; }

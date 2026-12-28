@@ -1,12 +1,15 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { backend } from '../../lib/backend';
+  import { TOTAL_BALLS } from '../../lib/cards';
+  import { formatSeconds } from '../../lib/media';
   import { randomCode } from '../../lib/rng';
   import { absoluteUrl, href } from '../../lib/router.svelte';
-  import type { BingoEvent, EventSettings } from '../../lib/types';
+  import { showToast } from '../../lib/toast.svelte';
+  import type { BingoEvent, EventSettings, Item } from '../../lib/types';
   import Qr from '../../components/Qr.svelte';
 
-  let { event, reload }: { event: BingoEvent; reload: () => Promise<void> } = $props();
+  let { event, items = [], reload }: { event: BingoEvent; items?: Item[]; reload: () => Promise<void> } = $props();
 
   let name = $state(untrack(() => event.name));
   let s = $state<EventSettings>(untrack(() => ({ ...event.settings })));
@@ -14,10 +17,38 @@
   let error = $state('');
   const uploadUrl = $derived(absoluteUrl(href(['subir', event.slug], { c: event.upload_code })));
 
+  const PRESETS: { id: string; label: string; values: Omit<EventSettings, 'autoAdvance'> }[] = [
+    { id: 'agil', label: '⚡ Fiesta ágil', values: { countdownSeconds: 2, imageSeconds: 7, textSeconds: 8, maxClipSeconds: 15, revealSeconds: 4, numberSeconds: 4 } },
+    { id: 'estandar', label: '🎉 Estándar', values: { countdownSeconds: 3, imageSeconds: 10, textSeconds: 12, maxClipSeconds: 20, revealSeconds: 6, numberSeconds: 5 } },
+    { id: 'relajada', label: '🥂 Relajada', values: { countdownSeconds: 3, imageSeconds: 14, textSeconds: 16, maxClipSeconds: 25, revealSeconds: 8, numberSeconds: 7 } },
+  ];
+
+  const approved = $derived(items.filter((i) => i.status === 'approved'));
+  const estTotalS = $derived.by(() => {
+    const ANIM = 2;
+    const perBall = (i: Item) => {
+      const show = i.kind === 'image' ? s.imageSeconds : i.kind === 'text' ? s.textSeconds
+        : i.clip_start != null && i.clip_end != null ? i.clip_end - i.clip_start : Math.min(i.duration_s ?? s.maxClipSeconds, s.maxClipSeconds);
+      return show + s.revealSeconds + s.countdownSeconds + ANIM;
+    };
+    const countWithContent = Math.min(TOTAL_BALLS, approved.length);
+    const numOnly = s.countdownSeconds + ANIM + s.numberSeconds;
+    return approved.slice(0, countWithContent).reduce((a, i) => a + perBall(i), 0) + (TOTAL_BALLS - countWithContent) * numOnly;
+  });
+
+  function applyPreset(values: Omit<EventSettings, 'autoAdvance'>) {
+    s = { ...s, ...values };
+    showToast('Ritmo aplicado. Pulsa Guardar para confirmarlo.', { tone: 'info' });
+  }
+
   async function save(patch: Parameters<typeof backend.updateEvent>[1]) {
     error = ''; msg = '';
-    try { await backend.updateEvent(event.id, patch); await reload(); msg = 'Guardado.'; }
-    catch (e) { error = (e as Error).message; }
+    try {
+      await backend.updateEvent(event.id, patch);
+      await reload();
+      msg = 'Guardado.';
+      showToast('Guardado.', { tone: 'ok' });
+    } catch (e) { error = (e as Error).message; }
   }
   const fields: [keyof EventSettings, string, number, number][] = [
     ['countdownSeconds', 'Cuenta atrás antes de cada bola (s)', 0, 10],
@@ -48,6 +79,7 @@
     try {
       await navigator.clipboard.writeText(uploadUrl);
       msg = 'Enlace copiado.';
+      showToast('Enlace de subida copiado.', { tone: 'ok' });
     } catch {
       error = 'No se ha podido copiar automáticamente. Selecciona el enlace y cópialo a mano.';
     }
@@ -81,6 +113,15 @@
     <h3>Evento y tiempos</h3>
     <label for="evn">Nombre</label>
     <input id="evn" bind:value={name} maxlength="80" required />
+
+    <div class="presets">
+      <span class="hint">Ritmo rápido:</span>
+      {#each PRESETS as p (p.id)}
+        <button type="button" class="secondary small" onclick={() => applyPreset(p.values)}>{p.label}</button>
+      {/each}
+    </div>
+    <p class="hint est">Duración estimada (hasta bingo ≈80 %): <strong>{formatSeconds(Math.round(estTotalS * 0.8))}</strong> · 90 bolas: {formatSeconds(estTotalS)}</p>
+
     {#each fields as [k, label, min, max] (k)}
       <label for={k}>{label}</label>
       <input id={k} type="number" {min} {max} required bind:value={s[k]} />
@@ -96,6 +137,9 @@
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1rem; }
   .code { font-family: var(--font-display); color: var(--gold); letter-spacing: .1em; }
   .share { align-items: flex-start; }
+  .presets { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .85rem 0 .3rem; }
+  .est { margin: 0 0 .35rem; font-variant-numeric: tabular-nums; }
+  .est strong { color: var(--gold-2); }
   .check { display: flex; gap: .5rem; align-items: center; font-weight: 500; }
   .check input { width: auto; }
 </style>
