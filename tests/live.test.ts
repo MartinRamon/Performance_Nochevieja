@@ -33,6 +33,20 @@ describe('validación de mensajes', () => {
   it('acepta un estado correcto', () => {
     expect(parseState(full())).toEqual(full());
   });
+  it('valida y filtra las miniaturas de bolas reveladas (`th`)', () => {
+    const ok = parseState(full({
+      th: {
+        5: 'https://example.supabase.co/storage/v1/object/sign/media/u/a.jpg?token=abc',
+        17: 'blob:https://example.com/123',
+        99: 'https://invalid-ball.example/x.jpg',
+        12: 'javascript:alert(1)',
+      } as Record<number, string>,
+    }));
+    expect(ok?.th).toEqual({
+      5: 'https://example.supabase.co/storage/v1/object/sign/media/u/a.jpg?token=abc',
+      17: 'blob:https://example.com/123',
+    });
+  });
   it.each([
     ['versión desconocida', { v: 2 }],
     ['bola fuera de rango', { drawn: [0] }],

@@ -19,12 +19,19 @@
     highlight?: number | null;
     /** Tótem del jugador: los números marcados se sellan con él. Sin tótem, marca redonda. */
     totem?: string | null;
+    /** Miniaturas por número de bola ya revelada (sin spoilers). */
+    thumbs?: ReadonlyMap<number, string> | Record<number, string> | null;
   }
   let {
     number, grid, series, marked = [], winningRows = [], almostRows = [], eventName = '', interactive = false, onToggle,
-    variant = 'screen', highlight = null, totem = null,
+    variant = 'screen', highlight = null, totem = null, thumbs = null,
   }: Props = $props();
   const sello = $derived(totemDef(totem));
+  const thumbOf = (n: number): string | null => {
+    if (!thumbs) return null;
+    if (thumbs instanceof Map) return thumbs.get(n) ?? null;
+    return (thumbs as Record<number, string>)[n] ?? null;
+  };
   /** Cada sello queda un poco torcido, como puesto a mano; siempre igual para el mismo número. */
   const giro = (n: number) => ((n * 37) % 17) - 8;
 </script>
@@ -41,11 +48,13 @@
         {#if n == null}
           <div class="cell empty" aria-hidden="true"></div>
         {:else}
+          {@const thumb = variant === 'screen' ? thumbOf(n) : null}
           <button
             type="button"
             class="cell"
             class:marked={marked[r]?.[c]}
             class:sellada={marked[r]?.[c] && sello}
+            class:has-thumb={!!thumb}
             style:--fondo={marked[r]?.[c] ? sello?.bg : null}
             class:win={winningRows.includes(r)}
             class:almost={almostRows.includes(r) && !winningRows.includes(r)}
@@ -55,6 +64,7 @@
             aria-pressed={marked[r]?.[c] ?? false}
             aria-label={`Número ${n}`}
           >
+            {#if thumb}<img class="cthumb" src={thumb} alt="" decoding="async" />{/if}
             <span class="n">{n}</span>
             {#if marked[r]?.[c] && sello}
               <span class="totem" data-totem={sello.id} style="--giro:{giro(n)}deg" aria-hidden="true"><Personaje id={sello.id} mini /></span>
@@ -95,9 +105,20 @@
   .cell.almost { border-color: #d98c00; box-shadow: inset 0 0 0 1px rgba(247, 201, 72, .5); }
   .cell.win { border-color: var(--pink); box-shadow: 0 0 0 2px var(--pink); }
   .cell.hl { outline: 3px solid var(--gold-3, #c98a00); outline-offset: -3px; }
-  .n { position: relative; z-index: 1; }
+  .n { position: relative; z-index: 2; }
+  .cthumb {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0;
+    opacity: .78; pointer-events: none; animation: thumb-in .35s ease-out both;
+  }
+  .cell.marked .cthumb { opacity: .36; }
+  .cell.has-thumb .n {
+    color: #fff; text-shadow: 0 1px 4px rgba(10, 4, 24, .95), 0 0 8px rgba(10, 4, 24, .8);
+    background: rgba(20, 8, 38, .58); border-radius: 5px; padding: .04em .22em;
+  }
+  .cell.has-thumb.sellada .n { background: rgba(20, 8, 38, .66); }
+  @keyframes thumb-in { from { opacity: 0; transform: scale(1.12); } }
   .stamp {
-    position: absolute; inset: 6%; border-radius: 50%; z-index: 0;
+    position: absolute; inset: 6%; border-radius: 50%; z-index: 1;
     background: radial-gradient(circle, rgba(255,79,163,.6), rgba(255,79,163,.4) 60%, rgba(255,79,163,0) 72%);
     animation: stamp .25s ease-out;
   }
@@ -109,9 +130,9 @@
   .sellada .n { align-self: start; margin-top: 1%; font-size: clamp(.8rem, 3.8vw, 1.3rem); }
   /* Con @supports: si van seguidas, el compactador elimina la medida para navegadores sin cqw (Safari < 16) */
   @supports (width: 1cqw) { .sellada .n { font-size: 4.3cqw; } }
-  .totem { position: absolute; left: 6%; right: 6%; bottom: 4%; height: 56%; transform: rotate(var(--giro)); animation: sello .28s cubic-bezier(.3, 1.5, .5, 1); }
+  .totem { position: absolute; left: 6%; right: 6%; bottom: 4%; height: 56%; z-index: 1; transform: rotate(var(--giro)); animation: sello .28s cubic-bezier(.3, 1.5, .5, 1); }
   @keyframes sello { from { transform: rotate(var(--giro)) scale(2.2); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { .stamp, .totem { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .stamp, .totem, .cthumb { animation: none; } }
 
   .card.print { box-shadow: none; border: 2px solid #7a1f5c; background: #fff; break-inside: avoid; padding: 1.5mm; border-radius: 3mm; }
   .card.print header { padding: 0 1mm 1mm; }

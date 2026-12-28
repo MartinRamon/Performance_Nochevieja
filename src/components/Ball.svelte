@@ -41,9 +41,10 @@
   }
   .window {
     width: 68%; height: 68%; border-radius: 50%; background: #fff; overflow: hidden;
-    display: grid; place-items: center; box-shadow: inset 0 3px 10px rgba(0,0,0,.35);
+    display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center;
+    box-shadow: inset 0 3px 10px rgba(0,0,0,.35);
   }
-  .window img { width: 100%; height: 100%; object-fit: cover; }
+  .window img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: cover; display: block; }
   .window.amplia { width: var(--v); height: var(--v); background: linear-gradient(155deg, #3a1463, #12062a); }
   .motivo { width: 74%; height: 74%; fill: var(--gold-2); }
   /* El mismo vinilo que suena después a pantalla completa */

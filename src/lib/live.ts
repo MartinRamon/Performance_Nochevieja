@@ -56,6 +56,7 @@ export interface LiveState {
   at: number; // reloj de la TV (ms): ordena los mensajes de una misma partida
   tq?: number; // intervalo entre envíos de toques que pide la TV (ms)
   rx?: number; // bola cuyo contenido se acaba de revelar: admite reacciones
+  th?: Record<number, string>; // miniaturas de bolas ya reveladas (URLs firmadas o portadas Deezer)
 }
 export type LiveStateInput = Omit<LiveState, 'v' | 'at' | 'tq'>;
 
@@ -85,6 +86,20 @@ const intList = (x: unknown, min: number, max: number, maxLen: number): x is num
   Array.isArray(x) && x.length <= maxLen && x.every((n) => isInt(n, min, max)) && new Set(x).size === x.length;
 const str = (x: unknown, maxLen: number): x is string => typeof x === 'string' && x.length <= maxLen;
 
+const SAFE_THUMB_RE = /^(https?:\/\/|blob:|data:image\/)/i;
+function parseThumbs(p: unknown): Record<number, string> | undefined {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return undefined;
+  const out: Record<number, string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(p as Record<string, unknown>)) {
+    const n = Number(k);
+    if (!isInt(n, 1, TOTAL_BALLS) || !str(v, 600) || !SAFE_THUMB_RE.test(v)) continue;
+    out[n] = v;
+    if (++count >= TOTAL_BALLS) break;
+  }
+  return count > 0 ? out : undefined;
+}
+
 export function parseState(p: unknown): LiveState | null {
   if (!p || typeof p !== 'object') return null;
   const o = p as Record<string, unknown>;
@@ -95,7 +110,11 @@ export function parseState(p: unknown): LiveState | null {
   if (typeof o.at !== 'number' || !Number.isFinite(o.at)) return null;
   const tq = isInt(o.tq, TOQUE_MIN_MS, 10 * TOQUE_MAX_MS) ? o.tq : undefined;
   const rx = isInt(o.rx, 1, TOTAL_BALLS) ? o.rx : undefined;
-  return { v: 1, seed: o.seed, game: o.game, drawn: o.drawn, line: o.line, bingo: o.bingo, phase: o.phase, at: o.at, ...(tq ? { tq } : {}), ...(rx ? { rx } : {}) };
+  const th = parseThumbs(o.th);
+  return {
+    v: 1, seed: o.seed, game: o.game, drawn: o.drawn, line: o.line, bingo: o.bingo, phase: o.phase, at: o.at,
+    ...(tq ? { tq } : {}), ...(rx ? { rx } : {}), ...(th ? { th } : {}),
+  };
 }
 
 function parseReacciones(p: unknown): Reacciones | null {

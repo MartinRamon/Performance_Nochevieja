@@ -124,6 +124,10 @@
   // Reacciones de los móviles: abiertas desde que se revela un contenido hasta que sale la bola siguiente.
   let rxBola = $state<number | null>(null);
   let reacciones = $state<Reacciones | null>(null);
+  // Miniaturas firmadas (o portadas de Deezer) de bolas ya reveladas para enviar a los cartones móviles.
+  let liveThumbs = $state<Record<number, string>>({});
+  const shareInFlight = new Set<number>();
+  let alive = true;
   // Premios del final: se calculan al empezar la entrega
   let premios = $state.raw<Premio[] | null>(null);
   let entrega = $state<Premios | null>(null);
@@ -150,6 +154,16 @@
   const canciones = $derived([...loaded.values()].filter((l) => l.item.deezer_id != null && l.playable));
   /** El contenido de la bola actual no se desvela hasta el final de la reproducción. */
   const hidingCurrent = $derived((phase === 'extract' && !saliendo) || phase === 'play');
+  /** Bolas cuyo contenido ya se puede mostrar en el tablero lateral y en el cartón de verificación. */
+  const revealedSet = $derived(new Set(hidingCurrent && currentBall != null ? drawn.filter((n) => n !== currentBall) : drawn));
+  const tvThumbs = $derived.by(() => {
+    const out = new Map<number, string>();
+    for (const n of revealedSet) {
+      const u = byBall.get(n)?.thumbUrl;
+      if (u) out.set(n, u);
+    }
+    return out;
+  });
 
   // ---------- temporizador pausable ----------
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -204,9 +218,29 @@
     const withContent = items!.filter((i) => i.status === 'approved' && i.ball_number != null);
     loaded = await preloadItems(backend, withContent, (done, t) => (progress = { done, total: t }));
     g = loadGame(slug, event!.card_seed!);
-    if (g) g.toques ??= {};
+    if (g) {
+      g.toques ??= {};
+      for (const n of drawnNumbers(g)) shareThumb(n, byBall.get(n));
+    }
     phase = 'ready';
     startLive();
+  }
+
+  /** Comparte la miniatura de una bola YA revelada con los móviles (URL firmada de 6 h o portada Deezer). */
+  function shareThumb(ball: number, li: LoadedItem | undefined | null) {
+    if (!li || liveThumbs[ball] || shareInFlight.has(ball)) return;
+    if (li.item.deezer_id != null) {
+      const u = li.cancion?.portada ?? li.thumbUrl;
+      if (u && /^https?:\/\//i.test(u)) liveThumbs = { ...liveThumbs, [ball]: u };
+      return;
+    }
+    const path = li.item.thumb_path ?? (li.item.kind === 'image' ? li.item.storage_path : null);
+    if (!path) return;
+    shareInFlight.add(ball);
+    backend.mediaUrl(path)
+      .then((u) => { if (alive && u) liveThumbs = { ...liveThumbs, [ball]: u }; })
+      .catch(() => { /* sin red: la partida sigue igual (D12) */ })
+      .finally(() => shareInFlight.delete(ball));
   }
 
   // ---------- tiempo real ----------
@@ -218,11 +252,12 @@
   }
   const livePhase = $derived<LivePhase>(
     phase === 'finished' ? 'finished' : g && (g.index > 0 || ['countdown', 'extract', 'play', 'reveal'].includes(phase)) ? 'playing' : 'ready');
-  // Estado completo que se publica a los móviles (solo números: el contenido no se desvela).
+  // Estado completo que se publica a los móviles (las miniaturas solo se añaden tras revelarse cada bola).
   const liveSnapshot = $derived(event?.card_seed ? {
     seed: event.card_seed, game: g?.startedAt ?? '', drawn: [...drawn],
     line: g ? [...g.lineWinners] : [], bingo: g ? [...g.bingoWinners] : [], phase: livePhase,
     ...(rxBola != null ? { rx: rxBola } : {}),
+    ...(Object.keys(liveThumbs).length ? { th: { ...liveThumbs } } : {}),
   } : null);
   $effect(() => { if (live && liveSnapshot) live.publish(liveSnapshot); });
 
@@ -636,6 +671,7 @@
     phase = 'reveal';
     abriendo = false;
     tapaVisible = false;
+    if (currentBall != null) shareThumb(currentBall, current);
     medirGlobo();
     rxBola = currentBall;
     rxCount = 0;
@@ -816,6 +852,7 @@
     }
   });
   onDestroy(() => {
+    alive = false;
     clearTimer();
     clearTimeout(hideControlsTimer);
     clearInterval(filaTimer);
@@ -1079,7 +1116,18 @@
     <div class="side-bar" aria-hidden="true"><div style="width:{(drawn.length / TOTAL_BALLS) * 100}%"></div></div>
     <div class="board">
       {#each ALL_BALLS as n (n)}
-        <div class="cell" class:on={drawnSet.has(n)} class:just={n === currentBall && phase !== 'finished'}>{n}</div>
+        {@const th = tvThumbs.get(n)}
+        {@const li = revealedSet.has(n) ? byBall.get(n) : null}
+        <div
+          class="cell"
+          class:on={drawnSet.has(n)}
+          class:has-thumb={!!th}
+          class:just={n === currentBall && phase !== 'finished'}
+          title={li ? `${n} · ${li.item.title}` : undefined}
+        >
+          {#if th}<img class="cthumb" src={th} alt="" decoding="async" />{/if}
+          <span class="cnum">{n}</span>
+        </div>
       {/each}
     </div>
     {#if aUnaList.length && phase !== 'finished'}
@@ -1118,7 +1166,7 @@
         {#if vRow}<span class="chip">{vRow.channel === 'impreso' ? '🖨️ Impreso' : vRow.channel === 'digital' ? `📱 ${vRow.player_name ?? 'Digital'}` : 'Sin asignar'}</span>{/if}
       </div>
       {#if vCard && vCheck}
-        <div class="vcard"><BingoCard number={vCard.number} grid={vCard.grid} series={vCard.series} marked={vCheck.marked} winningRows={vCheck.completeRows} eventName={event?.name} highlight={currentBall} totem={vRow?.totem} /></div>
+        <div class="vcard"><BingoCard number={vCard.number} grid={vCard.grid} series={vCard.series} marked={vCheck.marked} winningRows={vCheck.completeRows} eventName={event?.name} highlight={currentBall} totem={vRow?.totem} thumbs={tvThumbs} /></div>
         {#if playingFor === 'LÍNEA'}
           {#if vCheck.line}
             <p class="ok big-msg">✓ Línea correcta (fila {vCheck.completeRows.map((r) => r + 1).join(', ')})</p>
@@ -1453,10 +1501,14 @@
   .chip.hot { background: rgba(247, 201, 72, .22); border-color: rgba(247, 201, 72, .45); color: #fff6d1; font-size: .76rem; }
   .board { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 3px; margin-bottom: 1.2rem; }
   .board .cell {
-    aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: var(--surface);
+    position: relative; overflow: hidden; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: var(--surface);
     font-family: var(--font-display); font-size: clamp(.62rem, .8vw, .95rem); color: var(--text-dim); border: 1px solid transparent; min-width: 0;
   }
   .board .cell.on { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #2a1600; }
+  .board .cell.has-thumb { color: #fff; border-color: var(--gold); }
+  .board .cell .cthumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .76; pointer-events: none; }
+  .board .cell .cnum { position: relative; z-index: 1; line-height: 1; }
+  .board .cell.has-thumb .cnum { text-shadow: 0 1px 4px #000, 0 0 6px #000; }
   .board .cell.just { animation: just 1s ease-in-out 3; border-color: var(--pink); }
   @keyframes just { 50% { transform: scale(1.08); box-shadow: 0 0 24px var(--pink); } }
   .history { display: grid; gap: .45rem; }
