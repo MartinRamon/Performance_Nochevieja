@@ -86,11 +86,11 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
       await p.waitForSelector('.card .num');
       return Number((await p.locator('.card .num').innerText()).replace(/\D/g, ''));
     };
-    const ana = await pedir(m1, 'Ana García', 'Anís Tenis');
+    const ana = await pedir(m1, 'Ana García', 'Cassalla del tomás');
     await m1.evaluate((s) => localStorage.removeItem(`bingo:mycard:${s}`), SLUG);
     const m2 = await ctx.newPage();
     await m2.setViewportSize({ width: 390, height: 844 });
-    const luis = await pedir(m2, 'Luis', 'Trombón');
+    const luis = await pedir(m2, 'Luis', 'Trombón del Pauer');
     check(ana !== luis, `dos jugadores: cartones nº ${ana} y nº ${luis}`);
     // La marca del cartón es el tótem, y el número se sigue leyendo
     const casillas = m1.locator('.card .cell:not(.empty)');

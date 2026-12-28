@@ -11,15 +11,15 @@ export interface TotemDef {
 }
 
 export const TOTEMS: readonly TotemDef[] = [
-  { id: 'anis', name: 'Anís Tenis', bg: '#dceeff' },
-  { id: 'gato', name: 'Gato naranja', bg: '#ffe5c8' },
-  { id: 'cerveza', name: 'Caña', bg: '#fff0bd' },
-  { id: 'maria', name: 'Hoja verde', bg: '#d7f5cf' },
-  { id: 'trombon', name: 'Trombón', bg: '#ffefc2' },
-  { id: 'banderin', name: 'Banderín', bg: '#ffe3c4' },
-  { id: 'bigote', name: 'Bigote y perilla', bg: '#e8e0f5' },
-  { id: 'vaper', name: 'Vaper', bg: '#d4f7dc' },
-  { id: 'turbante', name: 'Turbante', bg: '#ffd9d4' },
+  { id: 'anis', name: 'Cassalla del tomás', bg: '#dceeff' },
+  { id: 'gato', name: 'Felipe', bg: '#ffe5c8' },
+  { id: 'cerveza', name: 'Tercio de fontana', bg: '#fff0bd' },
+  { id: 'maria', name: 'Hierba', bg: '#d7f5cf' },
+  { id: 'trombon', name: 'Trombón del Pauer', bg: '#ffefc2' },
+  { id: 'banderin', name: 'Árbitros maricones', bg: '#ffe3c4' },
+  { id: 'bigote', name: 'Barba del Pep', bg: '#e8e0f5' },
+  { id: 'vaper', name: 'Vape', bg: '#d4f7dc' },
+  { id: 'turbante', name: 'El moro del Spelunky', bg: '#ffd9d4' },
 ];
 export const TOTEM_IDS = TOTEMS.map((t) => t.id);
 for (const id of TOTEM_IDS) if (!TOTEM_ID_RE.test(id)) throw new Error(`Identificador de tótem no válido: ${id}`);
