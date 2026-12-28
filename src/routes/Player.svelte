@@ -308,6 +308,7 @@
           {almostRows}
           eventName={ev.name}
           {totem}
+          thumbs={liveState?.th ?? null}
           interactive
           onToggle={toggle}
         />
@@ -396,7 +397,11 @@
       {/if}
       <div class="mini-board">
         {#each ALL_BALLS as n (n)}
-          <span class="mb" class:on={drawnSet.has(n)} class:mine={cardNums.has(n)} class:just={n === lastBall}>{n}</span>
+          {@const th = liveState.th?.[n]}
+          <span class="mb" class:on={drawnSet.has(n)} class:has-thumb={!!th && drawnSet.has(n)} class:mine={cardNums.has(n)} class:just={n === lastBall}>
+            {#if th && drawnSet.has(n)}<img class="mbt" src={th} alt="" decoding="async" />{/if}
+            <span class="mbn">{n}</span>
+          </span>
         {/each}
       </div>
       <p class="hint" style="margin:.6rem 0 0;font-size:.8rem">Los números de tu cartón llevan borde fucsia.</p>
@@ -522,11 +527,16 @@
   .rball.mine { box-shadow: 0 0 0 3px var(--pink); }
   .mini-board { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
   .mb {
-    aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; font-family: var(--font-display);
+    position: relative; overflow: hidden; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; font-family: var(--font-display);
     font-size: .78rem; background: rgba(255, 248, 234, .06); color: var(--text-dim); border: 1.5px solid transparent;
   }
   .mb.mine { border-color: rgba(255, 79, 163, .65); }
   .mb.on { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #241040; }
+  .mb.has-thumb { color: #fff; border-color: var(--gold); }
+  .mb.has-thumb.mine { border-color: var(--pink); }
+  .mbt { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .78; }
+  .mbn { position: relative; z-index: 1; }
+  .mb.has-thumb .mbn { text-shadow: 0 1px 4px #000, 0 0 6px #000; }
   .mb.just { box-shadow: 0 0 0 2px #fff, 0 0 12px var(--gold); }
 
   .shout {
