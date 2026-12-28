@@ -100,7 +100,9 @@
   /* Con tótem: el número sube y el tótem se estampa debajo, sin taparlo. Medidas relativas al cartón. */
   .card.screen .grid { container-type: inline-size; }
   .cell.marked.sellada { background: var(--fondo); color: #2a1236; }
-  .sellada .n { align-self: start; margin-top: 1%; font-size: clamp(.8rem, 3.8vw, 1.3rem); font-size: 4.3cqw; }
+  .sellada .n { align-self: start; margin-top: 1%; font-size: clamp(.8rem, 3.8vw, 1.3rem); }
+  /* Con @supports: si van seguidas, el compactador elimina la medida para navegadores sin cqw (Safari < 16) */
+  @supports (width: 1cqw) { .sellada .n { font-size: 4.3cqw; } }
   .totem { position: absolute; left: 6%; right: 6%; bottom: 4%; height: 56%; transform: rotate(var(--giro)); animation: sello .28s cubic-bezier(.3, 1.5, .5, 1); }
   @keyframes sello { from { transform: rotate(var(--giro)) scale(2.2); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) { .stamp, .totem { animation: none; } }
