@@ -8,7 +8,7 @@ const cards = generateCards(6, 'premios');
 const nums = (c: Card, fila?: number) => (fila == null ? c.grid.flat() : c.grid[fila]).filter((n): n is number => n != null);
 const fuera = (...cs: Card[]) => Array.from({ length: 90 }, (_, i) => i + 1).filter((n) => !cs.some((c) => nums(c).includes(n)));
 const fila = (number: number, player_name: string | null = `J${number}`, o: Partial<CardRow> = {}): CardRow =>
-  ({ number, player_name, channel: 'digital', claimed_at: null, totem: 'uva', ...o });
+  ({ number, player_name, channel: 'digital', claimed_at: null, totem: 'cerveza', ...o });
 const datos = (o: Partial<DatosPremios> = {}): DatosPremios =>
   ({ cards, drawn: [], lineWinners: [], bingoWinners: [], asignados: [fila(1), fila(2)], toques: {}, contenidos: [], ...o });
 const de = (o: Partial<DatosPremios>, id: string) => calcularPremios(datos(o)).find((p) => p.id === id);

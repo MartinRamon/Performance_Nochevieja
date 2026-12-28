@@ -86,16 +86,16 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
       await p.waitForSelector('.card .num');
       return Number((await p.locator('.card .num').innerText()).replace(/\D/g, ''));
     };
-    const ana = await pedir(m1, 'Ana García', 'Uva');
+    const ana = await pedir(m1, 'Ana García', 'Anís Tenis');
     await m1.evaluate((s) => localStorage.removeItem(`bingo:mycard:${s}`), SLUG);
     const m2 = await ctx.newPage();
     await m2.setViewportSize({ width: 390, height: 844 });
-    const luis = await pedir(m2, 'Luis', 'Campanada');
+    const luis = await pedir(m2, 'Luis', 'Trombón');
     check(ana !== luis, `dos jugadores: cartones nº ${ana} y nº ${luis}`);
     // La marca del cartón es el tótem, y el número se sigue leyendo
     const casillas = m1.locator('.card .cell:not(.empty)');
     for (const k of [0, 4, 7, 12]) await casillas.nth(k).click();
-    check(await m1.locator('.cell.marked [data-totem="uva"]').count() === 4, 'los números marcados se sellan con el tótem del jugador');
+    check(await m1.locator('.cell.marked [data-totem="anis"]').count() === 4, 'los números marcados se sellan con el tótem del jugador');
     await sleep(400);
     const marcas = await m1.evaluate(() => [...document.querySelectorAll('.cell.sellada')].map((c) => {
       const e = c.querySelector('.n'), cs = getComputedStyle(e), r = document.createRange(), g = document.createElement('canvas').getContext('2d');
@@ -171,7 +171,7 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     await tv.waitForSelector('.board .cell.on >> nth=59', { timeout: 15000 });
     await m1.click('.shout-btns button:has-text("¡BINGO!")');
     await tv.waitForSelector('.vcard .cell.marked');
-    check(await tv.locator('.vcard [data-totem="uva"]').count() === 15, 'la comprobación en la TV muestra el cartón sellado con su tótem');
+    check(await tv.locator('.vcard [data-totem="anis"]').count() === 15, 'la comprobación en la TV muestra el cartón sellado con su tótem');
     await sleep(500); await shot(tv, '2b-comprobacion');
     await tv.click('button:has-text("Dar bingo por bueno")');
     await tv.waitForSelector('.winners');

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { generateCards, cardNumbers, type Cell } from '../src/lib/cards';
-import { DRY_COBWEB, DRY_FROZEN, DRY_SMOKE, TOTEMS, TOTEM_IDS, totemStatus } from '../src/lib/totems';
+import { generateCards, cardNumbers } from '../src/lib/cards';
+import { DRY_COBWEB, DRY_FROZEN, DRY_SMOKE, EVO_STAGES, TOTEMS, TOTEM_IDS, evoStage, levelForHits, totemStatus } from '../src/lib/totems';
 import { TOTEM_ID_RE } from '../src/lib/types';
 
 const card = generateCards(6, 'semilla-tests')[0];
@@ -11,15 +11,41 @@ const row = (r: number) => grid[r].filter((n): n is number => n != null);
 
 describe('catálogo', () => {
   it('ids válidos para la base de datos y sin repetir', () => {
-    expect(TOTEMS.length).toBe(8);
+    expect(TOTEMS.length).toBe(9);
     expect(new Set(TOTEM_IDS).size).toBe(TOTEM_IDS.length);
     expect(TOTEM_IDS.every((id) => TOTEM_ID_RE.test(id))).toBe(true);
   });
 });
 
+describe('evolución del tótem', () => {
+  it('sube de nivel 0 a 4 en los umbrales 0, 3, 6, 9 y 12 aciertos', () => {
+    expect(EVO_STAGES.map((e) => e.minHits)).toEqual([0, 3, 6, 9, 12]);
+    expect(levelForHits(0)).toBe(0);
+    expect(levelForHits(2)).toBe(0);
+    expect(levelForHits(3)).toBe(1);
+    expect(levelForHits(5)).toBe(1);
+    expect(levelForHits(6)).toBe(2);
+    expect(levelForHits(8)).toBe(2);
+    expect(levelForHits(9)).toBe(3);
+    expect(levelForHits(11)).toBe(3);
+    expect(levelForHits(12)).toBe(4);
+    expect(levelForHits(15)).toBe(4);
+    expect(evoStage(4).label).toBe('Leyenda');
+  });
+
+  it('totemStatus calcula hits y level de forma acumulativa', () => {
+    expect(totemStatus(grid, [], false)).toMatchObject({ hits: 0, level: 0 });
+    expect(totemStatus(grid, mine.slice(0, 3), false)).toMatchObject({ hits: 3, level: 1 });
+    expect(totemStatus(grid, [...others.slice(0, 10), ...mine.slice(0, 6)], false)).toMatchObject({ hits: 6, level: 2 });
+    expect(totemStatus(grid, mine.slice(0, 9), true)).toMatchObject({ hits: 9, level: 3 });
+    expect(totemStatus(grid, mine.slice(0, 12), true)).toMatchObject({ hits: 12, level: 4 });
+    expect(totemStatus(grid, mine, true)).toMatchObject({ hits: 15, level: 4 });
+  });
+});
+
 describe('estado del tótem', () => {
   it('en reposo antes de empezar', () => {
-    expect(totemStatus(grid, [], false)).toMatchObject({ mood: 'reposo', drought: 0, recentHits: 0, crown: null });
+    expect(totemStatus(grid, [], false)).toMatchObject({ mood: 'reposo', drought: 0, recentHits: 0, crown: null, hits: 0, level: 0 });
   });
 
   it('niveles de sequía: humo, congelado y telarañas', () => {
@@ -71,7 +97,7 @@ describe('estado del tótem', () => {
   });
 
   it('acepta cualquier cartón generado (huecos incluidos)', () => {
-    const g: Cell[][] = grid.map((r) => r.slice());
+    const g = grid.map((r) => r.slice());
     expect(() => totemStatus(g, Array.from({ length: 90 }, (_, i) => i + 1), true)).not.toThrow();
   });
 });

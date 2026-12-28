@@ -168,7 +168,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     await mobile.goto(BASE + `#/carton/${SLUG}`);
     await mobile.fill('#pn', 'Luis');
     check(await mobile.locator('button[type=submit]').isDisabled(), 'sin tótem elegido no se puede pedir cartón');
-    await mobile.click('.picker label:has-text("Uva")');
+    await mobile.click('.picker label:has-text("Anís Tenis")');
     await shot(mobile, '07b-jugador-elige-totem');
     await mobile.click('button:has-text("Dame un cartón")');
     await mobile.waitForSelector('.card .num');
@@ -181,11 +181,11 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     check((await mobile.locator('.card .cell.marked').count()) === 2, 'marcado manual de 2 números');
     await shot(mobile, '08-jugador-carton');
     await mobile.click('button:has-text("Cambiar tótem")');
-    await mobile.click('.modal .picker label:has-text("Cava")');
+    await mobile.click('.modal .picker label:has-text("Caña")');
     await mobile.click('button:has-text("Guardar tótem")');
     await mobile.waitForSelector('.modal', { state: 'detached' });
-    check(await mobile.locator('.me [aria-label="Cava"]').count() === 1, 'el jugador cambia su tótem desde el móvil');
-    check(await mobile.locator('.cell.marked [data-totem="cava"]').count() === 2, 'y las marcas de su cartón pasan a ser ese tótem');
+    check(await mobile.locator('.me [aria-label="Caña"]').count() === 1, 'el jugador cambia su tótem desde el móvil');
+    check(await mobile.locator('.cell.marked [data-totem="cerveza"]').count() === 2, 'y las marcas de su cartón pasan a ser ese tótem');
 
     // ---- Bombo ----
     await page.goto(BASE + `#/bombo/${SLUG}`);

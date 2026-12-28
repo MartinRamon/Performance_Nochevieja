@@ -1,25 +1,25 @@
-// Tótems: catálogo y estado reactivo según cómo le va al cartón.
-// El estado se calcula con los números del cartón que HAN SALIDO (no con lo que el
-// jugador haya marcado), para no castigar a quien marca tarde. Umbrales calibrados por
-// simulación (docs/IDEAS_FRONTEND.md §5.2 y anexo A).
+// Tótems: catálogo, estado reactivo y evolución acumulativa según cómo le va al cartón.
+// Todo se calcula con los números del cartón que HAN SALIDO (no con las marcas manuales),
+// para no castigar a quien marca tarde. Umbrales calibrados por simulación (docs/IDEAS_FRONTEND.md §5.2).
 import type { Cell } from './cards';
 import { TOTEM_ID_RE } from './types';
 
 export interface TotemDef {
   id: string; // mismo formato que en la base de datos (TOTEM_ID_RE)
   name: string;
-  bg: string; // fondo del medallón
+  bg: string; // fondo del medallón / sello en el cartón
 }
 
 export const TOTEMS: readonly TotemDef[] = [
-  { id: 'gato', name: 'Gato de la suerte', bg: '#ffd9e8' },
-  { id: 'uva', name: 'Uva', bg: '#d8f5c4' },
-  { id: 'chupito', name: 'Chupito', bg: '#ffe7b8' },
-  { id: 'estampita', name: 'Estampita', bg: '#cfe8ff' },
-  { id: 'braga', name: 'Ropa interior roja', bg: '#ffe0dc' },
-  { id: 'decimo', name: 'Décimo de lotería', bg: '#f3ecd6' },
-  { id: 'cava', name: 'Cava', bg: '#e4f3df' },
-  { id: 'campana', name: 'Campanada', bg: '#e6dcff' },
+  { id: 'anis', name: 'Anís Tenis', bg: '#dceeff' },
+  { id: 'gato', name: 'Gato naranja', bg: '#ffe5c8' },
+  { id: 'cerveza', name: 'Caña', bg: '#fff0bd' },
+  { id: 'maria', name: 'Hoja verde', bg: '#d7f5cf' },
+  { id: 'trombon', name: 'Trombón', bg: '#ffefc2' },
+  { id: 'banderin', name: 'Banderín', bg: '#ffe3c4' },
+  { id: 'bigote', name: 'Bigote y perilla', bg: '#e8e0f5' },
+  { id: 'vaper', name: 'Vaper', bg: '#d4f7dc' },
+  { id: 'turbante', name: 'Turbante', bg: '#ffd9d4' },
 ];
 export const TOTEM_IDS = TOTEMS.map((t) => t.id);
 for (const id of TOTEM_IDS) if (!TOTEM_ID_RE.test(id)) throw new Error(`Identificador de tótem no válido: ${id}`);
@@ -32,11 +32,42 @@ export const DRY_SMOKE = 8;
 export const DRY_FROZEN = 10;
 export const DRY_COBWEB = 15;
 
+/** Nivel evolutivo acumulativo (0–4) según total de aciertos del cartón (0–15). */
+export type TotemLevel = 0 | 1 | 2 | 3 | 4;
+
+export interface EvoStage {
+  level: TotemLevel;
+  minHits: number;
+  label: string;
+  detail: string;
+}
+
+export const EVO_STAGES: readonly EvoStage[] = [
+  { level: 0, minHits: 0, label: 'Recién llegado', detail: 'Aspecto base' },
+  { level: 1, minHits: 3, label: 'Calentando', detail: 'Pajarita de gala' },
+  { level: 2, minHits: 6, label: 'En la fiesta', detail: 'Gafas de fiesta' },
+  { level: 3, minHits: 9, label: 'Modo VIP', detail: 'Capa VIP y destellos' },
+  { level: 4, minHits: 12, label: 'Leyenda', detail: 'Aura dorada y cotillón' },
+];
+
+export function levelForHits(hits: number): TotemLevel {
+  for (let i = EVO_STAGES.length - 1; i >= 0; i--) {
+    if (hits >= EVO_STAGES[i].minHits) return EVO_STAGES[i].level;
+  }
+  return 0;
+}
+
+export function evoStage(level: TotemLevel): EvoStage {
+  return EVO_STAGES[level] ?? EVO_STAGES[0];
+}
+
 export interface TotemStatus {
   mood: TotemMood;
   crown: 'linea' | 'bingo' | null; // premio ya dado por bueno a este cartón
   drought: number; // bolas seguidas sin salir ningún número del cartón
   recentHits: number; // aciertos en las 3 últimas bolas
+  hits: number; // total de números del cartón que ya han salido (0–15)
+  level: TotemLevel; // etapa evolutiva acumulativa (0–4)
 }
 
 /**
@@ -58,6 +89,8 @@ export function totemStatus(
 
   const missingPerRow = grid.map((row) => row.filter((n) => n != null && !out.has(n)).length);
   const missingTotal = [...nums].filter((n) => !out.has(n)).length;
+  const hits = nums.size - missingTotal;
+  const level = levelForHits(hits);
   // «Cerca»: a una (o ya completo sin cantar) del premio que está en juego. Se muestra igual en
   // ambos casos para no delatar que el cartón ya tiene premio: cantarlo es cosa del jugador.
   const near = !mine.bingo && drawn.length > 0 && (lineAwarded ? missingTotal <= 1 : missingPerRow.some((m) => m <= 1));
@@ -68,7 +101,7 @@ export function totemStatus(
   else if (drought >= DRY_COBWEB) mood = 'telaranas';
   else if (drought >= DRY_FROZEN) mood = 'congelado';
   else if (drought >= DRY_SMOKE) mood = 'humo';
-  return { mood, crown, drought, recentHits };
+  return { mood, crown, drought, recentHits, hits, level };
 }
 
 /** Texto breve para el jugador (móvil). */

@@ -11,7 +11,7 @@
   import BingoCard from '../components/BingoCard.svelte';
   import Personaje, { type Reaccion } from '../components/Personaje.svelte';
   import TotemPicker from '../components/TotemPicker.svelte';
-  import { moodText, totemDef, totemStatus } from '../lib/totems';
+  import { evoStage, moodText, totemDef, totemStatus } from '../lib/totems';
 
   let { slug, fixedNumber }: { slug: string; fixedNumber: number | null } = $props();
 
@@ -153,6 +153,17 @@
   const status = $derived(card && liveState ? totemStatus(card.grid, liveState.drawn, liveState.line.length > 0, {
     line: !!number && liveState.line.includes(number), bingo: !!number && liveState.bingo.includes(number),
   }) : null);
+
+  let prevLevel: number | null = null;
+  $effect(() => {
+    if (!status) { prevLevel = null; return; }
+    if (prevLevel !== null && status.level > prevLevel) {
+      const st = evoStage(status.level);
+      reac = { seq: (reac?.seq ?? 0) + 1, n: 3, say: `¡${st.label}!` };
+      showToast(`✨ Tu tótem sube a Nv. ${st.level} · ${st.label} (${st.detail})`, { tone: 'ok' });
+    }
+    prevLevel = status.level;
+  });
 
   // Cada toque se ve al momento en el móvil; a la pantalla llegan agrupados (como mucho uno por segundo).
   function tapTotem() {
@@ -318,12 +329,17 @@
         {#if totem}
           <div class="me card-panel">
             <button class="tap" onclick={tapTotem} aria-label="Tocar mi personaje: reacciona en la pantalla grande">
-              <Personaje id={totem} mood={status?.mood ?? 'reposo'} crown={status?.crown ?? null} size={78} react={reac} />
+              <Personaje id={totem} mood={status?.mood ?? 'reposo'} crown={status?.crown ?? null} level={status?.level ?? 0} size={78} react={reac} />
             </button>
             <div class="grow">
               <div class="me-top">
                 <strong>{status ? moodText(status) : totemDef(totem)?.name}</strong>
-                <span class="chip">{markedTotal}/15</span>
+                <div class="me-chips">
+                  {#if status && status.level > 0}
+                    <span class="chip evo-chip">Nv.{status.level} · {evoStage(status.level).label}</span>
+                  {/if}
+                  <span class="chip">{markedTotal}/15</span>
+                </div>
               </div>
               <span class="hint">{tapHint || (liveStatus === 'online' ? 'Tócalo para animar en la pantalla grande.' : 'Toca cada número al salir.')}</span>
               {#if token}<button type="button" class="secondary small" onclick={() => { pickTotem = totem; changing = true; }}>Cambiar tótem</button>{/if}
@@ -468,7 +484,9 @@
   .dock-col { display: grid; gap: .65rem; }
   .me { display: flex; align-items: center; gap: .8rem; padding: .65rem .9rem; }
   .me .grow { display: grid; gap: .25rem; justify-items: start; min-width: 0; }
-  .me-top { display: flex; align-items: center; gap: .5rem; width: 100%; justify-content: space-between; }
+  .me-top { display: flex; align-items: center; gap: .4rem; width: 100%; justify-content: space-between; flex-wrap: wrap; }
+  .me-chips { display: flex; gap: .3rem; align-items: center; flex-wrap: wrap; }
+  .evo-chip { background: rgba(247, 201, 72, .2); border-color: rgba(247, 201, 72, .5); color: var(--gold-2); font-size: .76rem; }
   .me strong { font-size: 1rem; }
   .tap { padding: 1.15rem 0 0; background: none; box-shadow: none; border-radius: 16px; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
   .tap:hover, .tap:active { transform: none; filter: none; }

@@ -1045,7 +1045,7 @@
           <div class="bingo-cast">
             {#each bingoWinnerRows as w (w.number)}
               {#if w.row?.totem && totemDef(w.row.totem)}
-                <Personaje id={w.row.totem} mood="racha" crown="bingo" size={140} react={{ seq: 1, n: 4, say: '¡BINGO!' }} />
+                <Personaje id={w.row.totem} mood="racha" crown="bingo" level={4} size={140} react={{ seq: 1, n: 4, say: '¡BINGO!' }} />
               {/if}
             {/each}
           </div>
@@ -1082,7 +1082,7 @@
           <div class="sitio m-{t.status.mood}" class:atras class:activo={activos[t.number]} data-card={t.number}
             style="left:calc(var(--pw) * .7 + (100% - var(--pw) * 1.4) * {(i + 0.5) / fila.length})">
             {#if t.status.mood === 'cerca'}<span class="foco" aria-hidden="true"></span>{/if}
-            <Personaje id={t.totem} mood={t.status.mood} crown={t.status.crown} size={atras ? Math.round(pjW * 0.86) : pjW}
+            <Personaje id={t.totem} mood={t.status.mood} crown={t.status.crown} level={t.status.level} size={atras ? Math.round(pjW * 0.86) : pjW}
               react={reacs[t.number] ?? null} title={`${t.name}, cartón nº ${t.number}`} />
             <span class="nombre">{t.name}</span>
           </div>
