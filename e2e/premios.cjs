@@ -28,6 +28,13 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     p.on('dialog', (d) => d.accept());
   });
   ctx.setDefaultTimeout(8000);
+  // Toques que llegan a cada pestaña por el canal de la sala (en la TV: los recibidos), por cartón
+  await ctx.addInitScript((slug) => {
+    window.__toques = {};
+    new BroadcastChannel(`bingo-live:sala:${slug}`).addEventListener('message', (e) => {
+      const p = e.data?.payload; if (e.data?.event === 'toque') window.__toques[p.card] = (window.__toques[p.card] ?? 0) + p.n;
+    });
+  }, SLUG);
   const tv = await ctx.newPage();
   const shot = (p, n) => p.screenshot({ path: path.join(OUT, `premios-${n}.png`) });
   const numeros = async (p) => (await p.locator('.card .cell:not(.empty)').allInnerTexts()).map(Number);
@@ -39,7 +46,8 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     await tv.fill('#nn', 'Premios'); await tv.fill('#ns', SLUG);
     await tv.click('text=Crear');
     await tv.waitForURL(/config/);
-    for (const [id, v] of [['countdownSeconds', 1], ['imageSeconds', 2], ['textSeconds', 2], ['revealSeconds', 9], ['numberSeconds', 2]]) await tv.fill('#' + id, String(v));
+    // La solución se queda 30 s: con menos, en un equipo cargado la bola siguiente sale sola a mitad de los toques
+    for (const [id, v] of [['countdownSeconds', 1], ['imageSeconds', 2], ['textSeconds', 2], ['revealSeconds', 30], ['numberSeconds', 2]]) await tv.fill('#' + id, String(v));
     await tv.click('button:has-text("Guardar")');
     await tv.waitForSelector('text=Guardado.');
     const enlace = await tv.inputValue('input[aria-label="Enlace de subida"]');
@@ -84,6 +92,24 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     await m2.setViewportSize({ width: 390, height: 844 });
     const luis = await pedir(m2, 'Luis', 'Campanada');
     check(ana !== luis, `dos jugadores: cartones nº ${ana} y nº ${luis}`);
+    // La marca del cartón es el tótem, y el número se sigue leyendo
+    const casillas = m1.locator('.card .cell:not(.empty)');
+    for (const k of [0, 4, 7, 12]) await casillas.nth(k).click();
+    check(await m1.locator('.cell.marked [data-totem="uva"]').count() === 4, 'los números marcados se sellan con el tótem del jugador');
+    await sleep(400);
+    const marcas = await m1.evaluate(() => [...document.querySelectorAll('.cell.sellada')].map((c) => {
+      const e = c.querySelector('.n'), cs = getComputedStyle(e), r = document.createRange(), g = document.createElement('canvas').getContext('2d');
+      r.selectNodeContents(e); g.font = `${cs.fontSize} ${cs.fontFamily}`;
+      const n = r.getBoundingClientRect(), t = c.querySelector('.totem .art').getBoundingClientRect(), k = c.getBoundingClientRect(), m = g.measureText(e.textContent);
+      // Pie de las cifras tal como se dibujan (no el de su línea)
+      const pie = n.top + (n.height - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent + m.actualBoundingBoxDescent;
+      return { letra: parseFloat(cs.fontSize), dentro: n.left >= k.left && n.right <= k.right && t.bottom <= k.bottom, hueco: t.top - pie };
+    }));
+    const hueco = Math.min(...marcas.map((x) => x.hueco));
+    check(hueco > 0 && marcas.every((x) => x.dentro && x.letra >= 13), `el número marcado se lee entero, con el tótem debajo (letra de ${marcas[0].letra.toFixed(1)} px, separación mínima ${hueco.toFixed(1)} px)`);
+    await shot(m1, '0-carton');
+    await casillas.nth(4).click();
+    check(await m1.locator('.cell.marked').count() === 3, 'y se puede quitar la marca');
     const reac = (p, i) => p.locator('.emojis button').nth(i);
     check(await reac(m1, 0).isDisabled(), 'antes de empezar no se puede reaccionar');
 
@@ -130,7 +156,8 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     check(caja.x > tit.x + tit.width, 'suben por el lateral, sin tapar el título');
     for (let k = 0; k < 7; k++) { await m2.locator('.me .tap').click(); }
     for (let k = 0; k < 14; k++) { await m1.locator('.me .tap').click({ delay: 10 }); }
-    await sleep(2500); // el último grupo tarda hasta 1 s en salir, y la TV guarda el recuento al salir la bola siguiente
+    // La TV guarda el recuento al salir la bola siguiente: antes tienen que haber llegado todos
+    check(await hasta(() => tv.evaluate(([a, l]) => window.__toques[a] === 14 && window.__toques[l] === 7, [ana, luis]), 15000), 'los toques llegan a la TV sin perderse');
     await tv.keyboard.press('ArrowRight'); // cuenta atrás
     check(await hasta(() => reac(m1, 0).isDisabled(), 8000), 'al salir la bola siguiente se cierran');
     check(await hasta(async () => (await emojis()) === 0, 8000), 'y la pantalla queda limpia');
@@ -143,6 +170,9 @@ async function hasta(f, ms = 5000) { const fin = Date.now() + ms; for (;;) { con
     await tv.click('.start', { force: true }); // late: nunca está «quieto»
     await tv.waitForSelector('.board .cell.on >> nth=59', { timeout: 15000 });
     await m1.click('.shout-btns button:has-text("¡BINGO!")');
+    await tv.waitForSelector('.vcard .cell.marked');
+    check(await tv.locator('.vcard [data-totem="uva"]').count() === 15, 'la comprobación en la TV muestra el cartón sellado con su tótem');
+    await sleep(500); await shot(tv, '2b-comprobacion');
     await tv.click('button:has-text("Dar bingo por bueno")');
     await tv.waitForSelector('.winners');
     check(await tv.locator('.winners').innerText().then((t) => t.includes(String(ana))), 'bingo dado a Ana');

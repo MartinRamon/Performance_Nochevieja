@@ -16,7 +16,7 @@
   import { totemDef, type TotemMood } from '../lib/totems';
 
   let {
-    id, mood = 'reposo', crown = null, size = 100, react = null, title = null,
+    id, mood = 'reposo', crown = null, size = 100, react = null, title = null, mini = false,
   }: {
     id: string; mood?: TotemMood; crown?: 'linea' | 'bingo' | null;
     /** Ancho en px (el alto es 1,38 veces). */
@@ -24,6 +24,8 @@
     /** Cada cambio de `seq` dispara la reacción; `n` toques seguidos la agrandan. */
     react?: Reaccion | null;
     title?: string | null;
+    /** Solo el dibujo, quieto, sin piernas ni efectos y del tamaño de su contenedor (marca del cartón). */
+    mini?: boolean;
   } = $props();
 
   const uid = `p${++seq}`;
@@ -31,15 +33,16 @@
   const ink = '#241040';
 
   type Face = { x: number; y: number; dx: number; my: number | null };
-  const GEO: Record<string, { bottom: number; legs: [number, number]; top: number; face: Face | null }> = {
-    gato: { bottom: 88, legs: [42, 58], top: 19, face: null },
-    uva: { bottom: 82, legs: [45, 59], top: 18, face: { x: 52, y: 50, dx: 7, my: 9 } },
-    chupito: { bottom: 77, legs: [43, 57], top: 18, face: { x: 50, y: 55, dx: 7, my: 9 } },
-    estampita: { bottom: 79, legs: [42, 58], top: 18, face: null },
-    braga: { bottom: 60, legs: [36, 64], top: 34, face: { x: 50, y: 45, dx: 12, my: 15 } },
-    decimo: { bottom: 70, legs: [36, 64], top: 30, face: { x: 57, y: 39, dx: 8, my: null } },
-    cava: { bottom: 84, legs: [42, 58], top: 20, face: { x: 50, y: 46, dx: 6, my: 6 } },
-    campana: { bottom: 74, legs: [37, 63], top: 18, face: { x: 50, y: 46, dx: 7, my: 10 } },
+  // `caja`: recorte del dibujo sin piernas (x y ancho alto), para la versión mini
+  const GEO: Record<string, { bottom: number; legs: [number, number]; top: number; face: Face | null; caja: string }> = {
+    gato: { bottom: 88, legs: [42, 58], top: 19, face: null, caja: '26 16 60 76' },
+    uva: { bottom: 82, legs: [45, 59], top: 18, face: { x: 52, y: 50, dx: 7, my: 9 }, caja: '29 14 48 73' },
+    chupito: { bottom: 77, legs: [43, 57], top: 18, face: { x: 50, y: 55, dx: 7, my: 9 }, caja: '30 15 47 66' },
+    estampita: { bottom: 79, legs: [42, 58], top: 18, face: null, caja: '27 15 46 68' },
+    braga: { bottom: 60, legs: [36, 64], top: 34, face: { x: 50, y: 45, dx: 12, my: 15 }, caja: '19 30 62 46' },
+    decimo: { bottom: 70, legs: [36, 64], top: 30, face: { x: 57, y: 39, dx: 8, my: null }, caja: '17 27 66 46' },
+    cava: { bottom: 84, legs: [42, 58], top: 20, face: { x: 50, y: 46, dx: 6, my: 6 }, caja: '31 17 38 70' },
+    campana: { bottom: 74, legs: [37, 63], top: 18, face: { x: 50, y: 46, dx: 7, my: 10 }, caja: '23 15 54 72' },
   };
   const geo = $derived(GEO[id] ?? GEO.gato);
   const big = $derived(!react?.quiet && (react?.n ?? 0) >= 3);
@@ -63,11 +66,11 @@
   });
 </script>
 
-<span class="pj m-{mood}" style="--w:{size}px" role="img" aria-label={title ?? def?.name ?? 'Personaje'}>
+<span class="pj m-{mini ? 'mini' : mood}" style="--w:{size}px" role="img" aria-label={title ?? def?.name ?? 'Personaje'}>
   {#key react?.seq ?? 0}
     <span class="act r-{id}" class:reacting={!!react && react.seq > 0 && !react.quiet} class:quiet={!!react?.quiet && react.seq > 0} class:big>
-      <svg viewBox="0 -30 100 138" aria-hidden="true">
-        <ellipse class="shadow" cx="50" cy="104" rx="24" ry="3.5" />
+      <svg viewBox={mini ? geo.caja : '0 -30 100 138'} preserveAspectRatio={mini ? 'xMidYMax meet' : undefined} aria-hidden="true">
+        {#if !mini}<ellipse class="shadow" cx="50" cy="104" rx="24" ry="3.5" />{/if}
 
         {#if mood === 'racha'}
           <g class="flames">
@@ -76,12 +79,14 @@
           </g>
         {/if}
 
-        <g class="legs">
-          {#each geo.legs as x, i (i)}
-            <path d="M{x} {geo.bottom - 3} V100" stroke={ink} stroke-width="4.5" stroke-linecap="round" />
-            <ellipse cx={x + (i ? 3 : -3)} cy="101.5" rx="6.5" ry="3.6" fill={ink} />
-          {/each}
-        </g>
+        {#if !mini}
+          <g class="legs">
+            {#each geo.legs as x, i (i)}
+              <path d="M{x} {geo.bottom - 3} V100" stroke={ink} stroke-width="4.5" stroke-linecap="round" />
+              <ellipse cx={x + (i ? 3 : -3)} cy="101.5" rx="6.5" ry="3.6" fill={ink} />
+            {/each}
+          </g>
+        {/if}
 
         <g class="art">
           {#if id === 'gato'}
@@ -234,8 +239,10 @@
     --h: calc(var(--w) * 1.38);
     position: relative; display: inline-block; width: var(--w); height: var(--h); flex: none; line-height: 0;
   }
+  .pj.m-mini { display: block; width: 100%; height: 100%; }
   .act { position: absolute; inset: 0; transform-origin: 50% 96%; }
   svg { width: 100%; height: 100%; overflow: visible; }
+  .m-mini svg { overflow: hidden; }
   .shadow { fill: rgba(0, 0, 0, .35); }
   .art, .legs { transform-origin: 50px 100px; }
 

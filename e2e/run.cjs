@@ -185,6 +185,7 @@ const ballOf = async (art) => Number((await art.locator('.ballchip').innerText()
     await mobile.click('button:has-text("Guardar tótem")');
     await mobile.waitForSelector('.modal', { state: 'detached' });
     check(await mobile.locator('.me [aria-label="Cava"]').count() === 1, 'el jugador cambia su tótem desde el móvil');
+    check(await mobile.locator('.cell.marked [data-totem="cava"]').count() === 2, 'y las marcas de su cartón pasan a ser ese tótem');
 
     // ---- Bombo ----
     await page.goto(BASE + `#/bombo/${SLUG}`);
