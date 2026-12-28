@@ -1,13 +1,14 @@
 // Voz del presentador y movimiento de la boca.
 //
-// Síntesis del navegador (Web Speech) como respaldo hasta tener la voz grabada (§3.2).
-// Datos comprobados que condicionan el diseño:
-//  - Las voces remotas de Chrome («Google …») no emiten eventos `boundary` y en Windows
-//    pueden no emitir `end`; las voces locales (p. ej., Microsoft Helena/Pablo) sí.
-//    Por eso se prefieren las locales, la boca sigue un temporizador calculado del texto
-//    (y se resincroniza con `boundary` si llega) y hay un tope de tiempo por si `end` no llega.
-//  - Chrome exige que la página haya tenido interacción del usuario para hablar; en el
-//    bombo la hay (botón «¡Comenzar!»).
+// Soporta dos modos:
+//  1. ElevenLabs (voz clonada / realista): MP3 servido desde caché local (IndexedDB) o por
+//     API, con la boca sincronizada al volumen real del audio (`bocaDeAudio`) a ~12 fps.
+//     Si falla la red o la cuota, cae automáticamente a la voz del navegador.
+//  2. Síntesis del navegador (Web Speech) como opción gratuita local y respaldo:
+//     - Las voces remotas de Chrome («Google …») no emiten eventos `boundary` y en Windows
+//       pueden no emitir `end`; las voces locales (Microsoft Helena/Pablo) sí.
+//     - Chrome exige interacción previa del usuario para hablar (botón «¡Comenzar!»).
+import { isElevenReady, sintetizarEleven, type ElevenConfig } from './elevenlabs';
 import { duracion, visemaPorVolumen, visemas, type Visema } from './presentador';
 
 const RELLENO: Visema[] = ['E', 'X', 'A', 'M', 'O', 'X'];
@@ -20,8 +21,10 @@ export function vocesEs(): SpeechSynthesisVoice[] {
 }
 
 export interface OpcionesVoz {
-  /** Nombre de la voz (de `vocesEs`); si no está, la primera local en español. */
+  /** Nombre de la voz del navegador (de `vocesEs`); si no está, la primera local en español. */
   voz?: string | null;
+  /** Configuración activa de ElevenLabs (si está lista y no está mudo, se usa con prioridad). */
+  eleven?: ElevenConfig | null;
   /** Sin sonido: la boca se mueve igual (útil sin voz o para probar). */
   mudo?: boolean;
   rate?: number;
@@ -30,8 +33,17 @@ export interface OpcionesVoz {
   onFin?: () => void;
 }
 
-/** Dice un texto moviendo la boca. Devuelve una función para cortarlo. */
-export function decir(texto: string, o: OpcionesVoz): () => void {
+/** Reproductor único reutilizable para ElevenLabs (evita recrear MediaElementAudioSourceNode). */
+let elAudio: HTMLAudioElement | null = null;
+function reproductorEleven(): HTMLAudioElement {
+  if (!elAudio) {
+    elAudio = new Audio();
+    elAudio.preload = 'auto';
+  }
+  return elAudio;
+}
+
+function decirNavegador(texto: string, o: OpcionesVoz): () => void {
   const pasos = visemas(texto);
   const rate = o.rate ?? 1.05;
   let k = 0;
@@ -96,8 +108,87 @@ export function decir(texto: string, o: OpcionesVoz): () => void {
   return () => { if (!o.mudo) synth?.cancel(); fin(); };
 }
 
+function decirEleven(texto: string, cfg: ElevenConfig, o: OpcionesVoz): () => void {
+  let cancelled = false;
+  let done = false;
+  let blobUrl: string | null = null;
+  let pararBoca: (() => void) | null = null;
+  let pararRespaldo: (() => void) | null = null;
+  const ac = new AbortController();
+  const el = reproductorEleven();
+
+  const limpiarAudio = () => {
+    pararBoca?.();
+    pararBoca = null;
+    el.onended = null;
+    el.onerror = null;
+    el.pause();
+    if (blobUrl) { URL.revokeObjectURL(blobUrl); blobUrl = null; }
+  };
+
+  const fin = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(tope);
+    limpiarAudio();
+    o.onVisema('X');
+    o.onFin?.();
+  };
+
+  const respaldo = () => {
+    if (cancelled || done) return;
+    clearTimeout(tope);
+    limpiarAudio();
+    pararRespaldo = decirNavegador(texto, { ...o, eleven: null });
+  };
+
+  // Tope defensivo por si el audio nunca termina.
+  const tope = setTimeout(fin, Math.max(8000, duracion(visemas(texto)) * 2.4 + 4000));
+
+  sintetizarEleven(texto, cfg, { signal: ac.signal })
+    .then(async (blob) => {
+      if (cancelled || done) return;
+      blobUrl = URL.createObjectURL(blob);
+      el.src = blobUrl;
+      el.currentTime = 0;
+      el.onended = fin;
+      el.onerror = respaldo;
+      try {
+        pararBoca = bocaDeAudio(el, o.onVisema);
+      } catch {
+        // Si Web Audio falla, seguimos reproduciendo con animación por texto
+        pararBoca = null;
+      }
+      await el.play();
+    })
+    .catch(() => {
+      if (!cancelled && !done) respaldo();
+    });
+
+  return () => {
+    cancelled = true;
+    ac.abort();
+    if (pararRespaldo) {
+      pararRespaldo();
+      pararRespaldo = null;
+      done = true;
+      clearTimeout(tope);
+      return;
+    }
+    fin();
+  };
+}
+
+/** Dice un texto moviendo la boca. Devuelve una función para cortarlo. */
+export function decir(texto: string, o: OpcionesVoz): () => void {
+  if (!o.mudo && typeof Audio !== 'undefined' && isElevenReady(o.eleven)) {
+    return decirEleven(texto, o.eleven, o);
+  }
+  return decirNavegador(texto, o);
+}
+
 /**
- * Mueve la boca según el volumen de un audio o vídeo (voz grabada).
+ * Mueve la boca según el volumen de un audio o vídeo (voz grabada o ElevenLabs).
  * Un elemento solo puede conectarse a un AudioContext una vez: se reutiliza.
  */
 const conectados = new WeakMap<HTMLMediaElement, AnalyserNode>();

@@ -2,14 +2,16 @@
 // lanza los gestos del habla. Lo usan el bombo y la página de pruebas del presentador.
 
 import type { Actor, Punto } from './actuacion';
+import type { ElevenConfig } from './elevenlabs';
 import { Guion, type Disparador, type Gesto, type Vars } from './presentador';
+import { elevenConfigDe, type ConfigPresentador } from './presentadorConfig';
 import { decir } from './voz';
 
 const RATE = 1.05;
 /** Tiempo que el bocadillo sigue a la vista cuando el presentador calla. */
 const BOCADILLO_MS = 1800;
 
-export interface OpcionesVozEscena { voz?: string | null; mudo?: boolean }
+export type OpcionesVozEscena = Partial<ConfigPresentador> & { eleven?: ElevenConfig | null };
 
 export class Escena {
   private cortar: (() => void) | null = null;
@@ -45,7 +47,10 @@ export class Escena {
     this.actor.hablar(texto, { gesto, rate: RATE, numero: o.numero, nombre: o.nombre });
     const op = this.opciones();
     this.cortar = decir(texto, {
-      voz: op.voz, mudo: op.mudo, rate: RATE,
+      voz: op.voz,
+      eleven: op.eleven ?? elevenConfigDe(op),
+      mudo: op.mudo,
+      rate: RATE,
       onVisema: (b) => (this.actor.boca = b),
       onFin: () => {
         this.cortar = null;

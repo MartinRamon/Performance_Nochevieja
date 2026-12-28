@@ -1,6 +1,10 @@
 // Configuración del presentador guardada en este navegador (la elige el banco de pruebas
 // #/presentador y la usa el bombo). La foto va reducida a 512 px en JPEG (≈ 30–80 kB).
+// Si se configura ElevenLabs, la clave queda solo en el localStorage del equipo de la TV.
 import { AJUSTE_FOTO, type AjusteFoto, type Traje, type Variante } from '../components/Presentador.svelte';
+import { isElevenReady, type ElevenConfig, type ElevenModel } from './elevenlabs';
+
+export type ProveedorVoz = 'navegador' | 'elevenlabs';
 
 export interface ConfigPresentador {
   variante: Variante;
@@ -9,10 +13,38 @@ export interface ConfigPresentador {
   ajuste: AjusteFoto;
   voz: string | null;
   mudo: boolean;
+  proveedor: ProveedorVoz;
+  elevenKey: string;
+  elevenVoiceId: string;
+  elevenModel: ElevenModel;
+  elevenStability: number;
 }
 
 const KEY = 'bingo:presentador';
-export const CONFIG_INICIAL: ConfigPresentador = { variante: 'cartulina', traje: 'lentejuelas', foto: null, ajuste: { ...AJUSTE_FOTO }, voz: null, mudo: false };
+export const CONFIG_INICIAL: ConfigPresentador = {
+  variante: 'cartulina',
+  traje: 'lentejuelas',
+  foto: null,
+  ajuste: { ...AJUSTE_FOTO },
+  voz: null,
+  mudo: false,
+  proveedor: 'navegador',
+  elevenKey: '',
+  elevenVoiceId: '',
+  elevenModel: 'eleven_flash_v2_5',
+  elevenStability: 0.45,
+};
+
+export function elevenConfigDe(c: Partial<ConfigPresentador> | null | undefined): ElevenConfig | null {
+  if (!c || c.proveedor !== 'elevenlabs') return null;
+  const candidate: ElevenConfig = {
+    apiKey: c.elevenKey ?? '',
+    voiceId: c.elevenVoiceId ?? '',
+    model: c.elevenModel === 'eleven_multilingual_v2' ? 'eleven_multilingual_v2' : 'eleven_flash_v2_5',
+    stability: typeof c.elevenStability === 'number' && Number.isFinite(c.elevenStability) ? c.elevenStability : 0.45,
+  };
+  return isElevenReady(candidate) ? candidate : null;
+}
 
 export function cargarConfig(): ConfigPresentador {
   try {
@@ -25,6 +57,13 @@ export function cargarConfig(): ConfigPresentador {
       ajuste: { ...AJUSTE_FOTO, ...(c.ajuste ?? {}) },
       voz: typeof c.voz === 'string' ? c.voz : null,
       mudo: !!c.mudo,
+      proveedor: c.proveedor === 'elevenlabs' ? 'elevenlabs' : 'navegador',
+      elevenKey: typeof c.elevenKey === 'string' ? c.elevenKey : '',
+      elevenVoiceId: typeof c.elevenVoiceId === 'string' ? c.elevenVoiceId : '',
+      elevenModel: c.elevenModel === 'eleven_multilingual_v2' ? 'eleven_multilingual_v2' : 'eleven_flash_v2_5',
+      elevenStability: typeof c.elevenStability === 'number' && Number.isFinite(c.elevenStability)
+        ? Math.max(0, Math.min(1, c.elevenStability))
+        : 0.45,
     };
   } catch {
     return { ...CONFIG_INICIAL };
