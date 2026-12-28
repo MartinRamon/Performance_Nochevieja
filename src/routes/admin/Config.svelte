@@ -21,12 +21,37 @@
   }
   const fields: [keyof EventSettings, string, number, number][] = [
     ['countdownSeconds', 'Cuenta atrás antes de cada bola (s)', 0, 10],
-    ['imageSeconds', 'Tiempo para adivinar una imagen (s)', 3, 60],
-    ['textSeconds', 'Tiempo para adivinar un texto (s)', 3, 60],
+    ['imageSeconds', 'Tiempo para adivinar una imagen (s)', 2, 60],
+    ['textSeconds', 'Tiempo para adivinar un texto (s)', 2, 60],
     ['maxClipSeconds', 'Duración máxima de clip de vídeo/audio (s)', 5, 60],
     ['revealSeconds', 'Tiempo mostrando la solución (s)', 2, 30],
     ['numberSeconds', 'Tiempo de una bola sin contenido (s)', 2, 20],
   ];
+  async function saveSettings(e: Event) {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) { error = 'Escribe un nombre para el evento.'; return; }
+    const next: EventSettings = { ...$state.snapshot(s) };
+    for (const [k, label, min, max] of fields) {
+      const v = next[k];
+      if (typeof v !== 'number' || !Number.isFinite(v) || v < min || v > max) {
+        error = `${label}: indica un número entre ${min} y ${max}.`;
+        return;
+      }
+      (next[k] as number) = Math.round(v);
+    }
+    s = { ...next };
+    await save({ name: trimmed, settings: next });
+  }
+  async function copyUrl() {
+    error = ''; msg = '';
+    try {
+      await navigator.clipboard.writeText(uploadUrl);
+      msg = 'Enlace copiado.';
+    } catch {
+      error = 'No se ha podido copiar automáticamente. Selecciona el enlace y cópialo a mano.';
+    }
+  }
 </script>
 
 <div class="grid2">
@@ -45,24 +70,24 @@
       <div class="grow">
         <input readonly value={uploadUrl} onfocus={(e) => e.currentTarget.select()} aria-label="Enlace de subida" />
         <div class="row" style="margin-top:.5rem">
-          <button class="small" onclick={() => navigator.clipboard.writeText(uploadUrl).then(() => (msg = 'Enlace copiado.'))}>Copiar</button>
+          <button type="button" class="small" onclick={copyUrl}>Copiar</button>
           <a class="btn small secondary" href={href(['subir', event.slug], { c: event.upload_code })} target="_blank">Abrir</a>
         </div>
       </div>
     </div>
   </section>
 
-  <section class="card-panel">
+  <form class="card-panel" onsubmit={saveSettings}>
     <h3>Evento y tiempos</h3>
     <label for="evn">Nombre</label>
-    <input id="evn" bind:value={name} maxlength="80" />
+    <input id="evn" bind:value={name} maxlength="80" required />
     {#each fields as [k, label, min, max] (k)}
       <label for={k}>{label}</label>
-      <input id={k} type="number" {min} {max} bind:value={s[k]} />
+      <input id={k} type="number" {min} {max} required bind:value={s[k]} />
     {/each}
     <label class="check"><input type="checkbox" bind:checked={s.autoAdvance} /> Avance automático (se puede pausar)</label>
-    <div class="row" style="margin-top:1rem"><button onclick={() => save({ name: name.trim(), settings: $state.snapshot(s) })}>Guardar</button></div>
-  </section>
+    <div class="row" style="margin-top:1rem"><button type="submit">Guardar</button></div>
+  </form>
 </div>
 {#if msg}<p class="ok">{msg}</p>{/if}
 {#if error}<p class="error">{error}</p>{/if}

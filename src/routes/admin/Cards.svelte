@@ -51,11 +51,14 @@
     } catch (e) { error = (e as Error).message; await loadRows(); }
   }
 
-  async function run(fn: () => Promise<void>) {
+  async function run(fn: () => Promise<void>): Promise<boolean> {
     busy = true; error = '';
-    try { await fn(); await reload(); } catch (e) { error = (e as Error).message; } finally { busy = false; }
+    try { await fn(); await reload(); return true; }
+    catch (e) { error = (e as Error).message; return false; }
+    finally { busy = false; }
   }
   function freeze() {
+    if (!Number.isInteger(numCards) || numCards < 1 || numCards > 999) { error = 'Indica un número de cartones entre 1 y 999.'; return; }
     if (!confirm(`Se generarán ${numCards} cartones y se repartirán al azar ${approved.length} elementos aprobados entre los números del 1 al ${TOTAL_BALLS}. ¿Continuar?`)) return;
     run(() => backend.freezeEvent(event.id, numCards));
   }
@@ -66,10 +69,17 @@
   async function print() {
     // Fijar el rango antes de recargar: loadRows() propone el siguiente rango libre.
     const from = printFrom, to = printTo;
-    if (from < 1 || to < from || to > event.num_cards) { error = 'Rango no válido.'; return; }
-    await run(() => backend.markPrinted(event.id, from, to));
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > event.num_cards) {
+      error = 'Rango no válido.';
+      return;
+    }
+    const url = absoluteUrl(href(['imprimir', event.slug], { desde: from, hasta: to }));
+    const win = window.open('about:blank', '_blank');
+    const ok = await run(() => backend.markPrinted(event.id, from, to));
+    if (!ok) { win?.close(); return; }
     await loadRows();
-    window.open(href(['imprimir', event.slug], { desde: from, hasta: to }), '_blank');
+    if (win) win.location.replace(url);
+    else error = 'El navegador ha bloqueado la ventana de impresión. Permite las ventanas emergentes para este sitio.';
   }
 </script>
 

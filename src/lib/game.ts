@@ -29,11 +29,11 @@ export function loadGame(slug: string, cardSeed: string): GameState | null {
 }
 
 export function saveGame(g: GameState) {
-  localStorage.setItem(key(g.slug), JSON.stringify(g));
+  try { localStorage.setItem(key(g.slug), JSON.stringify(g)); } catch { /* cuota llena o almacenamiento deshabilitado */ }
 }
 
 export function clearGame(slug: string) {
-  localStorage.removeItem(key(slug));
+  try { localStorage.removeItem(key(slug)); } catch { /* opcional */ }
 }
 
 /** Números ya cantados. */

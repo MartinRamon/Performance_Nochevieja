@@ -126,29 +126,45 @@
   onMount(() => {
     const load = () => (voces = vocesEs());
     load();
-    if (typeof speechSynthesis !== 'undefined') speechSynthesis.onvoiceschanged = load;
+    if (typeof speechSynthesis !== 'undefined') speechSynthesis.addEventListener?.('voiceschanged', load);
     ubicar();
     const ro = new ResizeObserver(ubicar);
     if (escenarioEl) ro.observe(escenarioEl);
     actor.entrar();
-    return () => ro.disconnect();
+    return () => {
+      ro.disconnect();
+      if (typeof speechSynthesis !== 'undefined') speechSynthesis.removeEventListener?.('voiceschanged', load);
+    };
   });
-  onDestroy(() => { escena.destruir(); pararAudio?.(); timers.forEach(clearTimeout); });
+  onDestroy(() => {
+    escena.destruir();
+    pararAudio?.();
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    timers.forEach(clearTimeout);
+  });
 
   $effect(() => { guardarConfig($state.snapshot(cfg) as ConfigPresentador); });
 
   async function subirFoto(e: Event) {
     const file = (e.currentTarget as HTMLInputElement).files?.[0];
     if (!file) return;
+    aviso = '';
     // Se reduce a 512 px para que quepa en el almacenamiento del navegador.
-    const img = await createImageBitmap(file);
-    const k = Math.min(1, 512 / Math.max(img.width, img.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-    cfg.foto = c.toDataURL('image/jpeg', 0.85);
-    cfg.variante = 'foto';
-    cfg.ajuste = { ...AJUSTE_FOTO };
+    let img: ImageBitmap | null = null;
+    try {
+      img = await createImageBitmap(file);
+      const k = Math.min(1, 512 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+      cfg.foto = c.toDataURL('image/jpeg', 0.85);
+      cfg.variante = 'foto';
+      cfg.ajuste = { ...AJUSTE_FOTO };
+    } catch {
+      aviso = 'No se ha podido leer esa imagen. Prueba con otro fichero.';
+    } finally {
+      img?.close();
+    }
   }
   function subirAudio(e: Event) {
     const file = (e.currentTarget as HTMLInputElement).files?.[0];

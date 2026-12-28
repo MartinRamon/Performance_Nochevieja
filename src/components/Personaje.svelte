@@ -1,5 +1,4 @@
 <script lang="ts" module>
-  let seq = 0;
   /** Lo que dice cada personaje al reaccionar. */
   export const FRASE: Record<string, string> = {
     gato: '¡Miau!', uva: '¡Glup!', chupito: '¡Hip!', estampita: '¡Amén!',
@@ -28,7 +27,6 @@
     mini?: boolean;
   } = $props();
 
-  const uid = `p${++seq}`;
   const def = $derived(totemDef(id));
   const ink = '#241040';
 
@@ -67,6 +65,7 @@
 </script>
 
 <span class="pj m-{mini ? 'mini' : mood}" style="--w:{size}px" role="img" aria-label={title ?? def?.name ?? 'Personaje'}>
+  {#if !mini && mood === 'cerca'}<span class="cerca-glow" aria-hidden="true"></span>{/if}
   {#key react?.seq ?? 0}
     <span class="act r-{id}" class:reacting={!!react && react.seq > 0 && !react.quiet} class:quiet={!!react?.quiet && react.seq > 0} class:big>
       <svg viewBox={mini ? geo.caja : '0 -30 100 138'} preserveAspectRatio={mini ? 'xMidYMax meet' : undefined} aria-hidden="true">
@@ -249,7 +248,11 @@
   /* ---- estados ---- */
   .m-reposo .art { animation: breathe 3.2s ease-in-out infinite; }
   .m-reposo .eyes { animation: blink 5.5s infinite; transform-box: fill-box; transform-origin: center; }
-  .m-cerca svg { animation: glow 1s ease-in-out infinite alternate; }
+  .cerca-glow {
+    position: absolute; inset: 8% -12% 0; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle, rgba(255, 224, 102, .55) 0%, rgba(255, 224, 102, 0) 70%);
+    animation: glow 1s ease-in-out infinite alternate;
+  }
   .m-cerca .art { animation: eager .45s ease-in-out infinite alternate; }
   .m-racha .art { animation: hop .5s ease-in-out infinite alternate; }
   .m-racha .flames { animation: flicker .35s ease-in-out infinite alternate; transform-origin: 50px 100px; }
@@ -313,7 +316,7 @@
 
   @keyframes breathe { 50% { transform: scaleY(1.025) scaleX(.99); } }
   @keyframes blink { 0%, 95%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
-  @keyframes glow { from { filter: drop-shadow(0 0 3px #ffe066); } to { filter: drop-shadow(0 0 14px #ffe066); } }
+  @keyframes glow { from { opacity: .35; transform: scale(.92); } to { opacity: 1; transform: scale(1.08); } }
   @keyframes eager { to { transform: translateY(-5px); } }
   @keyframes hop { to { transform: translateY(-5px) rotate(4deg); } }
   @keyframes fume { from { transform: translateX(-.6px); } to { transform: translateX(.6px); } }

@@ -194,7 +194,7 @@
       <button type="button" class="secondary small" onclick={() => fijar(0)}>Desde el principio</button>
       <button type="button" class="secondary small" onclick={() => fijar(inicioAleatorio(elegida!.duracion, max))}>Aleatorio</button>
     </div>
-    <p class="hint">Deezer ofrece un fragmento de {Math.round(elegida.duracion)} segundos de cada canción. Arrastra la barra para escoger los {largo} que sonarán.</p>
+    <p class="hint">Deezer ofrece un fragmento de {Math.round(elegida.duracion)} segundos de cada canción. Arrastra la barra para escoger los {Math.round(largo)} segundos que sonarán.</p>
   </div>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}

@@ -176,22 +176,33 @@
     pintar();
   }
 
+  let destroyed = false;
+
   onMount(() => {
     fisica = new BomboFisico(numeros);
     fisica.avanzar(0);
     // Asienta las bolas antes del primer fotograma.
     for (let i = 0; i < 90; i++) fisica.avanzar(16.7);
-    document.fonts?.ready.then(() => (sprites = new Map(), spriteEscala = 0));
+    document.fonts?.ready.then(() => {
+      if (destroyed) return;
+      sprites = new Map();
+      spriteEscala = 0;
+      sucio = true;
+    });
     raf = requestAnimationFrame(bucle);
   });
-  onDestroy(() => { cancelAnimationFrame(raf); fisica?.destruir(); fisica = null; });
+  onDestroy(() => { destroyed = true; cancelAnimationFrame(raf); fisica?.destruir(); fisica = null; });
 
   $effect(() => { const ns = numeros; fisica?.sincronizar(ns); sucio = true; });
   $effect(() => { void size; sucio = true; });
   $effect(() => { if (fisica) fisica.modo = reducido ? 'reposo' : modo; });
   $effect(() => {
     const n = extraer;
-    if (n == null) { extrayendo = null; return; }
+    if (n == null) {
+      extrayendo = null;
+      if (fisica?.extrayendo != null) { fisica.cancelarExtraccion(); sucio = true; }
+      return;
+    }
     if (n === extrayendo || !fisica) return;
     extrayendo = n;
     fisica.extraer(n, (m) => {

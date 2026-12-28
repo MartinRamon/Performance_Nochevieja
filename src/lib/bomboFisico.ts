@@ -111,6 +111,15 @@ export class BomboFisico {
     this.ext = { n, t0: this.t, fase: 'captura', onSale };
   }
 
+  /** Cancela la extracción en curso sin disparar `onSale` (p. ej., si el bombo avanzó por tiempo o salto). */
+  cancelarExtraccion() {
+    const e = this.ext;
+    if (!e) return;
+    this.ext = null;
+    const b = this.bolas.get(e.n);
+    if (b) { Composite.remove(this.engine.world, b); this.bolas.delete(e.n); }
+  }
+
   private terminar() {
     const e = this.ext;
     if (!e) return;

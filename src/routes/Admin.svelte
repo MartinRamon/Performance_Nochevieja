@@ -19,12 +19,16 @@
   let event = $state<BingoEvent | null>(null);
   let items = $state<Item[]>([]);
 
+  let reloadSeq = 0;
+
   const tabs = [
     ['config', 'Configuración'], ['moderacion', 'Moderación'],
     ['cartones', 'Cartones'], ['partida', 'Partida'],
   ] as const;
 
-  backend.adminSession().then((s) => (session = s));
+  backend.adminSession()
+    .then((s) => (session = s))
+    .catch((err) => { session = null; error = (err as Error).message; });
 
   async function signIn(e: Event) {
     e.preventDefault();
@@ -42,12 +46,18 @@
   }
 
   async function reload() {
-    if (!slug) return;
+    const s = slug;
+    if (!s) return;
+    const seq = ++reloadSeq;
     error = '';
     try {
-      event = await backend.getEvent(slug);
-      items = await backend.listItems(event.id);
+      const ev = await backend.getEvent(s);
+      const its = await backend.listItems(ev.id);
+      if (seq !== reloadSeq) return;
+      event = ev;
+      items = its;
     } catch (err) {
+      if (seq !== reloadSeq) return;
       error = (err as Error).message;
     }
   }
@@ -56,11 +66,11 @@
     if (!session) return;
     void tab; // recargar también al cambiar de pestaña (datos frescos de los invitados)
     if (slug) reload();
-    else { event = null; loadEvents(); }
+    else { reloadSeq++; event = null; loadEvents(); }
   });
 
   function slugify(s: string) {
-    return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
   }
 
   async function create(e: Event) {
@@ -108,7 +118,7 @@
       <label for="nn">Nombre</label>
       <input id="nn" bind:value={newName} oninput={() => (newSlug = slugify(newName))} maxlength="80" required />
       <label for="ns">Identificador (en los enlaces)</label>
-      <input id="ns" bind:value={newSlug} pattern={'[a-z0-9\\-]{3,40}'} required />
+      <input id="ns" bind:value={newSlug} pattern={'[a-z0-9-]{3,40}'} required />
       <div class="row" style="margin-top:1rem"><button type="submit">Crear</button></div>
     </form>
   {:else if event}
@@ -124,15 +134,17 @@
       {/each}
     </nav>
     {#if error}<p class="error">{error}</p>{/if}
-    {#if tab === 'moderacion'}
-      <Moderation {event} {items} {reload} />
-    {:else if tab === 'cartones'}
-      <Cards {event} {items} {reload} />
-    {:else if tab === 'partida'}
-      <Game {event} {items} />
-    {:else}
-      <Config {event} {reload} />
-    {/if}
+    {#key event.id}
+      {#if tab === 'moderacion'}
+        <Moderation {event} {items} {reload} />
+      {:else if tab === 'cartones'}
+        <Cards {event} {items} {reload} />
+      {:else if tab === 'partida'}
+        <Game {event} {items} />
+      {:else}
+        <Config {event} {reload} />
+      {/if}
+    {/key}
   {:else if error}
     <p class="error">{error}</p>
   {:else}

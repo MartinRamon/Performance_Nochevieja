@@ -294,12 +294,19 @@ export class LivePlayer {
     this.link.send('toque', { card: this.toqueCard, n, ...(rx ? { rx } : {}) }).catch(() => {});
   }
 
+  /** Indica si ya se envió un canto de este tipo dentro de la ventana de enfriamiento. */
+  enEnfriamiento(kind: CantoKind): boolean {
+    return this.now() - (this.lastCanto.get(kind) ?? -Infinity) < CANTO_COOLDOWN_MS;
+  }
+
   /** Avisa a la TV de que este cartón canta línea o bingo. */
   async canto(card: number, kind: CantoKind): Promise<boolean> {
+    if (this.enEnfriamiento(kind)) return false;
     const t = this.now();
-    if (t - (this.lastCanto.get(kind) ?? -Infinity) < CANTO_COOLDOWN_MS) return false;
     this.lastCanto.set(kind, t);
-    return this.link.send('canto', { card, kind }).catch(() => false);
+    const ok = await this.link.send('canto', { card, kind }).catch(() => false);
+    if (!ok && this.lastCanto.get(kind) === t) this.lastCanto.delete(kind);
+    return ok;
   }
 
   close() {

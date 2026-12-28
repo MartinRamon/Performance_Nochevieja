@@ -237,20 +237,25 @@ describe('LivePlayer (móvil)', () => {
   it('respeta el enfriamiento de los cantos', async () => {
     const f = fakeLink();
     const p = new LivePlayer(f.link, 'semilla', () => Date.now());
+    expect(p.enEnfriamiento('linea')).toBe(false);
     expect(await p.canto(7, 'linea')).toBe(true);
+    expect(p.enEnfriamiento('linea')).toBe(true);
+    expect(p.enEnfriamiento('bingo')).toBe(false);
     expect(await p.canto(7, 'linea')).toBe(false);
     expect(await p.canto(7, 'bingo')).toBe(true);
     vi.advanceTimersByTime(CANTO_COOLDOWN_MS);
+    expect(p.enEnfriamiento('linea')).toBe(false);
     expect(await p.canto(7, 'linea')).toBe(true);
     expect(f.sent.map((m) => m.event)).toEqual(['canto', 'canto', 'canto']);
     p.close();
   });
 
-  it('informa del fallo de envío', async () => {
+  it('informa del fallo de envío y permite reintentar sin enfriamiento', async () => {
     const f = fakeLink();
     f.failSends();
-    const p = new LivePlayer(f.link, 'semilla');
+    const p = new LivePlayer(f.link, 'semilla', () => Date.now());
     expect(await p.canto(2, 'bingo')).toBe(false);
+    expect(p.enEnfriamiento('bingo')).toBe(false);
     p.close();
   });
 });

@@ -22,23 +22,38 @@
   let mediaEl = $state<HTMLMediaElement | null>(null);
   let cancion = $state.raw<Cancion | null>(null);
   let sonando = $state(false);
+  let alive = true;
+
+  $effect(() => { title = item.title; });
+  $effect(() => { ball = item.ball_number; });
 
   onMount(async () => {
     try {
       if (item.deezer_id != null) {
-        cancion = await pedirCancion(item.deezer_id);
+        const c = await pedirCancion(item.deezer_id);
+        if (!alive) return;
+        cancion = c;
         playable = !!cancion?.fragmento;
         if (!playable) { error = cancion ? 'Deezer no ofrece un fragmento de esta canción aquí.' : 'Esta canción ya no está en Deezer.'; onPlayable(item.id, false); }
       }
-      if (item.storage_path) url = await backend.mediaUrl(item.storage_path);
-      if (item.thumb_path) thumbUrl = await backend.mediaUrl(item.thumb_path);
+      if (item.storage_path) {
+        const u = await backend.mediaUrl(item.storage_path);
+        if (!alive) return;
+        url = u;
+      }
+      if (item.thumb_path) {
+        const tu = await backend.mediaUrl(item.thumb_path);
+        if (!alive) return;
+        thumbUrl = tu;
+      }
     } catch (e) {
+      if (!alive) return;
       error = (e as Error).message;
       if (e instanceof SinConexion) return; // no se sabe si se podrá reproducir
       playable = false;
       onPlayable(item.id, false);
     }
-    if (playable) onPlayable(item.id, true);
+    if (alive && playable) onPlayable(item.id, true);
   });
 
   function onLoaded() {
@@ -55,17 +70,21 @@
     if (mediaEl && item.clip_end != null && mediaEl.currentTime >= item.clip_end) mediaEl.pause();
   }
   async function playClip() {
+    if (sonando) { mediaEl?.pause(); return; }
     if (item.deezer_id != null) {
-      if (sonando) { mediaEl?.pause(); return; }
       error = '';
-      try { cancion = await pedirCancion(item.deezer_id); } catch (e) { error = (e as Error).message; return; }
+      try {
+        const c = await pedirCancion(item.deezer_id);
+        if (!alive) return;
+        cancion = c;
+      } catch (e) { error = (e as Error).message; return; }
       await tick();
     }
     if (!mediaEl) return;
     mediaEl.currentTime = item.clip_start ?? 0;
     mediaEl.play().catch(() => { error = 'No se ha podido reproducir.'; });
   }
-  onDestroy(() => mediaEl?.pause());
+  onDestroy(() => { alive = false; mediaEl?.pause(); });
   async function patch(p: ItemPatch) {
     error = '';
     try { await backend.updateItem(item.id, p); await onChanged(); } catch (e) { error = (e as Error).message; }
@@ -92,9 +111,11 @@
     {:else if item.kind === 'video' && url}
       <!-- svelte-ignore a11y_media_has_caption -->
       <video bind:this={mediaEl} src={url} poster={thumbUrl ?? undefined} preload="metadata" playsinline controls
-        onloadeddata={onLoaded} onerror={onError} ontimeupdate={onTime}></video>
+        onloadeddata={onLoaded} onerror={onError} ontimeupdate={onTime}
+        onplay={() => (sonando = true)} onpause={() => (sonando = false)}></video>
     {:else if item.kind === 'audio' && url}
-      <div class="audio"><span>🎵</span><audio bind:this={mediaEl} src={url} preload="metadata" controls onloadedmetadata={onLoaded} onerror={onError} ontimeupdate={onTime}></audio></div>
+      <div class="audio"><span>🎵</span><audio bind:this={mediaEl} src={url} preload="metadata" controls onloadedmetadata={onLoaded} onerror={onError} ontimeupdate={onTime}
+        onplay={() => (sonando = true)} onpause={() => (sonando = false)}></audio></div>
     {:else if item.deezer_id != null}
       {#if cancion?.portadaGrande}<img src={cancion.portadaGrande} alt="" />{:else}<div class="audio">🎵</div>{/if}
       {#if cancion?.fragmento}

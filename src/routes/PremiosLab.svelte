@@ -28,9 +28,10 @@
   let alto = $state(0);
   let dice = $state<string | null>(null);
   const cfg = cargarConfig();
-  const actor = new Actor({ calma: matchMedia('(prefers-reduced-motion: reduce)').matches });
+  const actor = new Actor({ calma: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches });
   const escena = new Escena(actor, () => cfg, (t) => (dice = t));
   const presW = $derived(Math.round(Math.max(120, Math.min(300, ancho * 0.16))));
+  let stopFireworks: (() => void) | null = null;
 
   /** Juega una partida al azar hasta el bingo y calcula sus premios con el mismo código que el bombo. */
   function simular() {
@@ -58,14 +59,14 @@
     clearTimeout(frase);
     if (paso === 'sobre') escena.callar();
     else if (paso === 'inicio') escena.frase('premios', {}, { prioridad: 3 });
-    else if (paso === 'fin') { fireworks(3000); escena.frase('premiosFin', {}, { prioridad: 3 }); }
+    else if (paso === 'fin') { stopFireworks?.(); stopFireworks = fireworks(3000); escena.frase('premiosFin', {}, { prioridad: 3 }); }
     else if (p) {
       burst(0.6);
       frase = setTimeout(() => escena.frase(FRASE[p.id], { nombre: juntar(p.ganadores.map((g) => g.nombre)), k: p.k }, { prioridad: 3 }), 900);
     }
   }
   const lluvia = () => reacciones?.lanzar(REACCIONES.map(() => 1 + Math.floor(Math.random() * 4)));
-  onDestroy(() => { clearTimeout(frase); escena.destruir(); });
+  onDestroy(() => { clearTimeout(frase); stopFireworks?.(); escena.destruir(); });
 </script>
 
 <div class="lab">

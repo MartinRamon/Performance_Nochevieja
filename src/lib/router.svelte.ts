@@ -1,10 +1,14 @@
 // Enrutado por hash (#/ruta): compatible con GitHub Pages sin configuración de servidor.
 export const route = $state({ path: [] as string[], query: {} as Record<string, string> });
 
+function safeDecode(s: string): string {
+  try { return decodeURIComponent(s); } catch { return s; }
+}
+
 function parse() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [p, q = ''] = raw.split('?');
-  route.path = p.split('/').filter(Boolean).map(decodeURIComponent);
+  route.path = p.split('/').filter(Boolean).map(safeDecode);
   route.query = Object.fromEntries(new URLSearchParams(q));
 }
 window.addEventListener('hashchange', parse);

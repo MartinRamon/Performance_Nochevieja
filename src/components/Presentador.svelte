@@ -48,7 +48,7 @@
   let tick: ReturnType<typeof setInterval> | undefined;
   onMount(() => {
     p = yo.update();
-    tick = setInterval(() => (p = yo.update()), 1000 / 12);
+    tick = setInterval(() => { if (!document.hidden) p = yo.update(); }, 1000 / 12);
   });
   onDestroy(() => clearInterval(tick));
 
@@ -110,7 +110,7 @@
   <svg viewBox="0 -44 200 356" aria-hidden="true">
     <defs>
       <!-- Cartulina: corte algo irregular, sombra en el borde y fibra del papel (sin contornos) -->
-      <filter id="{uid}-papel" x="-15%" y="-15%" width="130%" height="130%">
+      <filter id="{uid}-papel" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
         <feTurbulence type="fractalNoise" baseFrequency="0.04" numOctaves="2" seed="7" result="ruido" />
         <feDisplacementMap in="SourceGraphic" in2="ruido" scale="2.4" xChannelSelector="R" yChannelSelector="G" result="pieza" />
         <feOffset in="pieza" dx="1.6" dy="2.6" result="desplazada" />
@@ -121,7 +121,7 @@
         <feMerge><feMergeNode in="sombra" /><feMergeNode in="pieza" /><feMergeNode in="fibra" /></feMerge>
       </filter>
       <!-- Piezas pequeñas de la cara: sombra más corta -->
-      <filter id="{uid}-fino" x="-30%" y="-30%" width="160%" height="160%">
+      <filter id="{uid}-fino" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
         <feOffset in="SourceGraphic" dx="0.8" dy="1.3" result="d" />
         <feColorMatrix in="d" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.03  0 0 0 0 0.08  0 0 0 0.35 0" result="s" />
         <feMerge><feMergeNode in="s" /><feMergeNode in="SourceGraphic" /></feMerge>

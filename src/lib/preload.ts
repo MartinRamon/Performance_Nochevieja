@@ -36,6 +36,19 @@ export function ponerCancion(li: LoadedItem, c: Cancion | null) {
   if (c) li.thumbUrl = c.portadaGrande ?? c.portada;
 }
 
+/** Libera las URLs `blob:` creadas durante la precarga. */
+export function releaseLoadedItems(loaded: ReadonlyMap<string, LoadedItem>) {
+  const seen = new Set<string>();
+  for (const li of loaded.values()) {
+    for (const u of [li.mediaUrl, li.thumbUrl]) {
+      if (u && u.startsWith('blob:') && !seen.has(u)) {
+        seen.add(u);
+        URL.revokeObjectURL(u);
+      }
+    }
+  }
+}
+
 export async function preloadItems(
   backend: Backend,
   items: Item[],

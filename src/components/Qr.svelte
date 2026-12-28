@@ -3,8 +3,11 @@
   let { value, size = 160, dark = '#1a0b2e', light = '#ffffff' }: { value: string; size?: number; dark?: string; light?: string } = $props();
   let svg = $state('');
   $effect(() => {
+    let cancelled = false;
     QRCode.toString(value, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark, light } })
-      .then((s) => (svg = s));
+      .then((s) => { if (!cancelled) svg = s; })
+      .catch(() => { if (!cancelled) svg = ''; });
+    return () => { cancelled = true; };
   });
 </script>
 
