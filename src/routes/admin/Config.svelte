@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { DURACION } from '../../lib/extraccion';
   import { untrack } from 'svelte';
   import { backend } from '../../lib/backend';
   import { TOTAL_BALLS } from '../../lib/cards';
@@ -29,7 +30,7 @@
     const perBall = (i: Item) => {
       const show = i.kind === 'image' ? s.imageSeconds : i.kind === 'text' ? s.textSeconds
         : i.clip_start != null && i.clip_end != null ? i.clip_end - i.clip_start : Math.min(i.duration_s ?? s.maxClipSeconds, s.maxClipSeconds);
-      return show + s.revealSeconds + s.countdownSeconds + ANIM;
+      return show + s.revealSeconds + s.countdownSeconds + ANIM + DURACION.asomar / 1000;
     };
     const countWithContent = Math.min(TOTAL_BALLS, approved.length);
     const numOnly = s.countdownSeconds + ANIM + s.numberSeconds;

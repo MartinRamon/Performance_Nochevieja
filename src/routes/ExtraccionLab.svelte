@@ -5,7 +5,7 @@
   import BomboFisico from '../components/BomboFisico.svelte';
   import Salida from '../components/Salida.svelte';
   import { APODOS } from '../lib/presentador';
-  import { ENTRADAS, ESPECIALES, duracionSalida, siguienteEntrada, type Entrada } from '../lib/extraccion';
+  import { DURACION, ENTRADAS, ESPECIALES, duracionSalida, siguienteEntrada, type Dentro, type Entrada } from '../lib/extraccion';
   import type { Modo } from '../lib/bomboFisico';
 
   const TODAS = Array.from({ length: 90 }, (_, i) => i + 1);
@@ -17,6 +17,17 @@
   let entrada = $state<Entrada>('salto');
   let eleccion = $state<Entrada | 'azar'>('azar');
   let ocupado = $state(false);
+  // Lo que lleva dentro la bola (foto de muestra propia, dibujada en SVG)
+  const FOTO = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><defs><linearGradient id="c" x2="0" y2="1"><stop stop-color="#ff9a5c"/><stop offset="1" stop-color="#8a3f9e"/></linearGradient></defs><path fill="url(#c)" d="M0 0h160v100H0z"/><circle cx="80" cy="36" r="18" fill="#ffe9a8"/><path fill="#3a1f63" d="M0 100l42-44 40 44zM60 100l46-52 54 52z"/><g fill="#ffd2ab"><circle cx="58" cy="66" r="7"/><circle cx="80" cy="64" r="7"/><circle cx="102" cy="66" r="7"/></g><path fill="#e0313b" d="M47 100V84a11 11 0 0 1 22 0v16zM91 100V84a11 11 0 0 1 22 0v16z"/><path fill="#2a8fb0" d="M69 100V82a11 11 0 0 1 22 0v18z"/></svg>')}`;
+  const CONTENIDOS: { id: string; nombre: string; dentro: Dentro | null }[] = [
+    { id: 'nada', nombre: 'Nada: solo el número', dentro: null },
+    { id: 'imagen', nombre: 'Foto o vídeo: su imagen', dentro: { tipo: 'imagen', url: FOTO } },
+    { id: 'vinilo', nombre: 'Canción o audio: un vinilo, sin portada', dentro: { tipo: 'vinilo' } },
+    { id: 'texto', nombre: 'Texto: unas comillas', dentro: { tipo: 'texto' } },
+  ];
+  let contenido = $state('imagen');
+  let dentro = $state.raw<Dentro | null>(null);
+  let asoma = $state(false);
   let ancho = $state(0);
   let alto = $state(0);
   let timers: ReturnType<typeof setTimeout>[] = [];
@@ -31,6 +42,8 @@
     if (!quedan.includes(n)) quedan = [...quedan, n]; // para repetir un especial
     ocupado = true;
     fuera = null;
+    asoma = false;
+    dentro = CONTENIDOS.find((c) => c.id === contenido)?.dentro ?? null;
     modo = 'mezcla';
     entrada = eleccion === 'azar' ? siguienteEntrada(entrada) : eleccion;
     // Mezcla como en la cuenta atrás y luego la saca.
@@ -40,7 +53,9 @@
     boca = b;
     extraer = null;
     fuera = n;
-    timers.push(setTimeout(() => { ocupado = false; modo = 'reposo'; }, duracionSalida(n, false) + 600));
+    const t = duracionSalida(n, !!dentro);
+    if (dentro) timers.push(setTimeout(() => (asoma = true), t));
+    timers.push(setTimeout(() => { ocupado = false; modo = 'reposo'; }, t + (dentro ? DURACION.asomar : 600)));
   }
   function alAzar() { if (quedan.length) sacar(quedan[Math.floor(Math.random() * quedan.length)]); }
   function llenar() { timers.forEach(clearTimeout); timers = []; quedan = [...TODAS]; fuera = null; extraer = null; ocupado = false; modo = 'reposo'; }
@@ -54,7 +69,7 @@
       {#if fuera != null}
         {#key fuera + entrada}
           <div class="sale" style="width:{ballSize}px; height:{ballSize}px">
-            <Salida number={fuera} {entrada} especial={ESPECIALES[fuera] ?? null} desde={boca} size={ballSize} />
+            <Salida number={fuera} {entrada} especial={ESPECIALES[fuera] ?? null} desde={boca} size={ballSize} {dentro} {asoma} />
           </div>
           <div class="rotulo" style="top:calc(var(--cy) + {ballSize / 2 + 8}px)">
             <h2 class="ballno">¡El {fuera}!</h2>
@@ -84,6 +99,13 @@
           <button class="secondary small" onclick={() => sacar(n)} disabled={ocupado}>{n} · {APODOS[n]}</button>
         {/each}
       </div>
+    </fieldset>
+    <fieldset>
+      <legend>Qué lleva dentro</legend>
+      {#each CONTENIDOS as c (c.id)}
+        <label class="opt"><input type="radio" bind:group={contenido} value={c.id} /> {c.nombre}</label>
+      {/each}
+      <p class="hint">Con contenido, la bola gira y lo enseña un momento antes de abrirse.</p>
     </fieldset>
     <fieldset>
       <legend>Estilo de entrada</legend>

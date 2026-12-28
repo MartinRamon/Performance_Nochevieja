@@ -223,7 +223,9 @@ async function simular(ctx) {
     await bombo.waitForSelector('button.start', { timeout: 20000 });
     await bombo.locator('button.start').click({ force: true });
 
-    // Bola 1: suena el tramo elegido, sin pistas, y al final se desvela.
+    // Bola 1: la bola enseña un vinilo; suena el tramo elegido, sin pistas, y al final se desvela.
+    await bombo.waitForSelector('.girada', { timeout: 15000 });
+    check(await bombo.locator('.sale .dorso .vinilo').count() === 1 && await bombo.locator('.stage img[src*="cdn-images"], .side img').count() === 0, 'la bola enseña un vinilo, nunca la portada');
     await bombo.waitForSelector('.media .question', { timeout: 15000 });
     const p0 = Date.now();
     const t1 = await hasta(async () => { const s = await suena(bombo); return s && s.t > 0 ? s : null; });

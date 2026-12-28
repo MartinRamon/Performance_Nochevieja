@@ -290,7 +290,7 @@
   .pres { position: relative; width: var(--w); height: calc(var(--w) * 1.78); line-height: 0; }
   svg { width: 100%; height: 100%; overflow: visible; }
   .bocadillo {
-    position: absolute; left: 62%; bottom: 88%; width: max-content; max-width: calc(var(--w) * 1.5);
+    position: absolute; left: 62%; bottom: 88%; width: max-content; max-width: min(calc(var(--w) * 1.5), var(--globo, 100vw));
     font-family: var(--font-body, 'Fredoka', sans-serif); font-weight: 700; font-size: max(17px, calc(var(--w) * .1)); line-height: 1.2;
     color: #2a1238; background: #fff8ec; padding: .55em .8em; border-radius: .7em .7em .7em .15em;
     box-shadow: 4px 5px 0 rgba(20, 5, 30, .45); transform: rotate(-2deg); transform-origin: 0 100%;
