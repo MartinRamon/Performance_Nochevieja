@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { APODOS, FRASES, Guion, duracion, varsBola, visemaPorVolumen, visemas } from '../src/lib/presentador';
+import { TOTAL_BALLS } from '../src/lib/cards';
+import { APODOS, FRASES, FRASES_BOLA, Guion, duracion, varsBola, visemaPorVolumen, visemas } from '../src/lib/presentador';
 
 /** Generador pseudoaleatorio fijo (mulberry32) para pruebas reproducibles. */
 function rng(seed = 1) {
@@ -12,20 +13,23 @@ function rng(seed = 1) {
 }
 
 describe('guion del presentador', () => {
-  it('rellena el número y el apodo, con mayúscula inicial', () => {
+  it('canta siempre la frase personalizada para cada una de las 50 bolas', () => {
     const g = new Guion(FRASES, rng(3));
-    for (let i = 0; i < 30; i++) {
-      const r = g.elegir('bola', varsBola(15))!;
-      expect(r.texto).toMatch(/15/);
+    for (let n = 1; n <= TOTAL_BALLS; n++) {
+      expect(APODOS[n]).toBeTruthy();
+      expect(FRASES_BOLA[n]).toBeTruthy();
+      const r = g.elegir('bola', varsBola(n))!;
+      expect(r.texto).toBe(FRASES_BOLA[n]);
       expect(r.texto).not.toMatch(/\{|\}/);
       expect(r.texto).toMatch(/^[¡¿]?[A-ZÁÉÍÓÚ0-9]/);
     }
   });
 
-  it('sin apodo no elige frases que lo piden', () => {
-    expect(APODOS[47]).toBeUndefined();
+  it('sin apodo ni canto propio no elige frases que los piden', () => {
     const g = new Guion(FRASES, rng(5));
-    for (let i = 0; i < 40; i++) expect(g.elegir('bola', varsBola(47))!.texto).not.toMatch(/undefined|\{apodo\}/);
+    for (let i = 0; i < 40; i++) {
+      expect(g.elegir('bola', varsBola(47, {}))!.texto).not.toMatch(/undefined|\{apodo\}|\{cantado\}/);
+    }
   });
 
   it('no repite la misma frase seguida', () => {
@@ -45,7 +49,7 @@ describe('guion del presentador', () => {
   });
 
   it('cada frase usa solo variables conocidas', () => {
-    for (const f of FRASES) expect(f.t.replace(/\{(n|apodo|quien|nombre|k)\}/g, '')).not.toMatch(/\{|\}/);
+    for (const f of FRASES) expect(f.t.replace(/\{(n|apodo|cantado|quien|nombre|k)\}/g, '')).not.toMatch(/\{|\}/);
   });
 });
 

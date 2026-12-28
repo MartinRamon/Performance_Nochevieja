@@ -3,7 +3,7 @@
 // La clave API solo se guarda en el navegador de la TV: nunca viaja a GitHub ni a Supabase.
 import { del, get, keys, set } from 'idb-keyval';
 import { TOTAL_BALLS } from './cards';
-import { APODOS, FRASES, varsBola } from './presentador';
+import { FRASES, FRASES_BOLA } from './presentador';
 
 export type ElevenModel = 'eleven_flash_v2_5' | 'eleven_multilingual_v2';
 
@@ -107,12 +107,7 @@ export async function sintetizarEleven(
 export function frasesPrecarga(): string[] {
   const out = new Set<string>();
   for (let n = 1; n <= TOTAL_BALLS; n++) {
-    const v = varsBola(n, APODOS);
-    if (v.apodo) {
-      out.add(`¡El ${n}! ${v.apodo}.`);
-      out.add(`¡${v.apodo.charAt(0).toUpperCase()}${v.apodo.slice(1)}! El ${n}.`);
-    }
-    out.add(`¡El ${n}!`);
+    out.add(FRASES_BOLA[n] ?? `¡El ${n}!`);
   }
   for (const f of FRASES) {
     if (!/\{/.test(f.t)) out.add(f.t);
