@@ -2,6 +2,7 @@
   import { route } from './lib/router.svelte';
   import { backend } from './lib/backend';
   import Sky from './components/Sky.svelte';
+  import Toaster from './components/Toaster.svelte';
   import Home from './routes/Home.svelte';
   import Upload from './routes/Upload.svelte';
   import Admin from './routes/Admin.svelte';
@@ -39,3 +40,4 @@
   {/if}
 </div>
 {#if backend.mode === 'demo'}<div class="demo-banner">Modo demo · datos solo en este navegador</div>{/if}
+<Toaster />
