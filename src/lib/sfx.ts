@@ -73,6 +73,43 @@ class SfxEngine {
     }
   }
 
+  /** Chasquido de taco + choque de bolas al romper el triángulo de billar. */
+  breakShot() {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const t0 = ctx.currentTime;
+    // Golpe seco del taco + cascada rápida de impactos de bolas
+    const hits = [
+      { dt: 0, f: 1650, d: 0.04, g: 0.2 },
+      { dt: 0.13, f: 2150, d: 0.045, g: 0.22 },
+      { dt: 0.16, f: 1850, d: 0.04, g: 0.16 },
+      { dt: 0.2, f: 2400, d: 0.035, g: 0.12 },
+      { dt: 0.25, f: 1700, d: 0.035, g: 0.09 },
+    ];
+    for (const h of hits) {
+      this.tone(h.f, h.d, 'triangle', h.g, h.dt, h.f * 0.55);
+      this.tone(h.f * 0.48, h.d * 1.1, 'sine', h.g * 0.65, h.dt, 240);
+    }
+    // Breve ráfaga de ruido filtrado para textura de impacto de marfil
+    const len = Math.floor(ctx.sampleRate * 0.055);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2200, t0 + 0.13);
+    bp.Q.setValueAtTime(1.8, t0 + 0.13);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.18, t0 + 0.13);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.19);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(ctx.destination);
+    src.start(t0 + 0.13);
+  }
+
   /** Salida de bola del tubo. Más brillante en números especiales. */
   pop(special = false) {
     this.tone(360, 0.14, 'sine', 0.18, 0, 740);

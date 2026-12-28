@@ -9,6 +9,7 @@ describe('sfx (motor de sonido Web Audio)', () => {
       sfx.unlock();
       sfx.tick(3, false);
       sfx.tick(1, true);
+      sfx.breakShot();
       sfx.pop(false);
       sfx.pop(true);
       sfx.portal();

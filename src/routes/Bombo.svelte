@@ -20,6 +20,7 @@
   import LogoDeezer from '../components/LogoDeezer.svelte';
   import Drum from '../components/Drum.svelte';
   import BomboFisico from '../components/BomboFisico.svelte';
+  import FondoBar from '../components/FondoBar.svelte';
   import Salida from '../components/Salida.svelte';
   import BingoCard from '../components/BingoCard.svelte';
   import Personaje, { type Reaccion } from '../components/Personaje.svelte';
@@ -393,12 +394,13 @@
     return Math.max(40, Math.floor(Math.min(140, dosFilas ? slot * 1.8 : slot * 0.85, byH)));
   });
   const filaH = $derived(fila.length ? Math.round(44 + pjW * 1.38 * (dosFilas ? 1.45 : 1)) : 0);
-  const drumW = $derived(Math.round(Math.max(220, Math.min(420, ((stageH || 800) - filaH) * 0.4))));
+  // Mesa de billar horizontal (560 × 340): aprovecha el ancho del escenario dejando aire para rótulos y grada.
+  const drumW = $derived(Math.round(Math.max(320, Math.min(680, (stageW || 1200) * 0.56, ((stageH || 800) - filaH) * 0.74))));
   /** En la portada, algo menor para que quepan el título y el botón. */
   const bomboW = $derived(phase === 'ready' ? Math.round(drumW * 0.8) : drumW);
   /** La bola ya ha salido y está en el centro (extracción y, si no tiene contenido, su revelado). */
   const fuera = $derived((phase === 'extract' && !saliendo) || (phase === 'reveal' && !current));
-  const ballSize = $derived(Math.round(Math.min(300, drumW * 0.78)));
+  const ballSize = $derived(Math.round(Math.min(280, ((stageH || 800) - filaH) * 0.34, drumW * 0.48)));
   const history = $derived(drawn.slice().reverse().slice(0, 3));
   const aUnaList = $derived(fila.filter((t) => t.status.mood === 'cerca'));
   const aUna = $derived(aUnaList.length);
@@ -463,7 +465,8 @@
     entrada = siguienteEntrada(entrada);
     saliendo = true;
     phase = 'extract';
-    // El bombo avisa cuando la bola llega a la boca del tubo; si no lo hiciera, sale igual.
+    sfx.breakShot();
+    // La mesa de billar avisa cuando la bola sale por la tronera; si no lo hiciera, sale igual.
     startTimer(1600, () => emerger(bola, null));
   }
   /** La bola sale del tubo: se muestra, se canta y cuenta como extraída. */
@@ -881,6 +884,7 @@
 
 <div class="bombo" class:paused data-phase={phase} data-tension={aUna > 0 && phase !== 'ready' && phase !== 'finished' ? 'high' : 'normal'}>
   <section class="stage" bind:this={stageEl} bind:clientWidth={stageW} bind:clientHeight={stageH} style="--fila-h:{filaH}px; --pres-w:{presW}px">
+    <FondoBar tension={aUna > 0 && phase !== 'ready' && phase !== 'finished'} oculto={phase === 'play'} />
     {#if g && !premios && phase !== 'loading' && phase !== 'ready' && phase !== 'error'}
       <div class="topbar">
         <span class="playing">Jugamos a <strong>{playingFor}</strong></span>
@@ -914,12 +918,12 @@
     {:else if phase === 'ready' || phase === 'countdown' || (phase === 'extract' && currentBall != null) || (phase === 'reveal' && !current && currentBall != null)}
       <div class="center">
         {#if phase === 'ready'}<h1 class="big">{event?.name}</h1>{/if}
-        <div class="zona-bombo punto-bola" class:atras={fuera} style="width:{bomboW}px; height:{Math.round(bomboW * 590 / 460)}px; --cy:{(315 / 590) * 100}%">
+        <div class="zona-bombo punto-bola" class:atras={fuera} style="width:{bomboW}px; height:{Math.round(bomboW * 340 / 560)}px; --cy:50%">
           <div class="cuerpo-bombo">
             <BomboFisico numeros={enBombo} modo={phase === 'ready' ? 'reposo' : 'mezcla'} size={bomboW}
               extraer={phase === 'extract' && saliendo ? currentBall : null} pausado={paused || fuera} onSale={emerger} />
           </div>
-          {#if phase === 'countdown'}<div class="cuenta" style="font-size:{Math.round(bomboW * 0.55)}px">{#key count}<div class="count">{count}</div>{/key}</div>{/if}
+          {#if phase === 'countdown'}<div class="cuenta" style="font-size:{Math.round(bomboW * 0.34)}px">{#key count}<div class="count">{count}</div>{/key}</div>{/if}
           {#if fuera && currentBall != null}
             <div class="sale" style="width:{ballSize}px; height:{ballSize}px">
               <Salida number={currentBall} {entrada} especial={ESPECIALES[currentBall] ?? null} desde={boca} size={ballSize} {dentro} {asoma} />
@@ -1551,9 +1555,9 @@
   .mostrador {
     position: absolute; left: 0; right: 0; bottom: 0; height: 30px; z-index: 1;
     background:
-      radial-gradient(circle at 50% 4px, #fff6b0 0 2.5px, rgba(255, 214, 90, .5) 3.5px, transparent 7px) 0 0 / 26px 30px repeat-x,
-      linear-gradient(#9c1546, #5a0d2c);
-    border-top: 2px solid #f7c948; box-shadow: 0 -6px 24px rgba(0, 0, 0, .45);
+      radial-gradient(circle at 50% 4px, #fff6b0 0 2.5px, rgba(255, 214, 90, .5) 3.5px, transparent 7px) 0 0 / 28px 30px repeat-x,
+      linear-gradient(#6b2f14, #3d1808);
+    border-top: 2px solid #f7c948; box-shadow: 0 -6px 24px rgba(0, 0, 0, .55);
   }
   .auna {
     font-family: var(--font-display); font-size: 1.1rem; color: #2a1600; background: var(--gold); padding: .2em .7em; border-radius: 999px;

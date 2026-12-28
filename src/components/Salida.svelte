@@ -99,25 +99,29 @@
   .giro:not(.girada) .dorso :global(.vinilo) { animation-play-state: paused; }
   .sobre, .escena { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 
-  /* --- entradas desde la boca del tubo --- */
-  .e-salto { animation: salto .85s cubic-bezier(.3, .7, .4, 1) both; }
+  /* --- entradas temáticas de billar desde la tronera --- */
+  /* Carambola / Jump shot: salta en arco desde la tronera, bota y se asienta */
+  .e-salto { animation: salto .86s cubic-bezier(.28, .72, .35, 1) both; }
   @keyframes salto {
-    0% { transform: translate(var(--sx), var(--sy)) scale(.1); }
-    45% { transform: translate(calc(var(--sx) * .45), calc(var(--sy) * .45 - 140px)) scale(.65) rotate(-160deg); }
-    78% { transform: translate(0, 0) scale(1.1, .88) rotate(0); }
-    90% { transform: scale(.96, 1.05); }
+    0% { transform: translate(var(--sx), var(--sy)) scale(.12) rotate(-280deg); opacity: .7; }
+    42% { transform: translate(calc(var(--sx) * .42), calc(var(--sy) * .35 - 125px)) scale(.72) rotate(-110deg); opacity: 1; }
+    76% { transform: translate(0, 6px) scale(1.09, .9) rotate(12deg); }
+    89% { transform: translate(0, -4px) scale(.97, 1.04) rotate(-4deg); }
     100% { transform: none; }
   }
-  .e-rueda { animation: rueda 1s cubic-bezier(.25, .8, .35, 1) both; }
+  /* Tiro a banda con efecto: sale rodando en curva con efecto retroceso y frena en seco */
+  .e-rueda { animation: rueda .95s cubic-bezier(.2, .85, .32, 1) both; }
   @keyframes rueda {
-    0% { transform: translate(var(--sx), var(--sy)) scale(.1) rotate(0); }
-    25% { transform: translate(var(--sx), 0) scale(.45) rotate(160deg); }
+    0% { transform: translate(var(--sx), var(--sy)) scale(.12) rotate(-420deg); opacity: .75; }
+    35% { transform: translate(calc(var(--sx) * -.18), calc(var(--sy) * .25)) scale(.78) rotate(-120deg); opacity: 1; }
+    78% { transform: translate(14px, 0) scale(1.04) rotate(18deg); }
     100% { transform: none; }
   }
-  .e-zoom { animation: zoom .8s cubic-bezier(.2, 1.3, .4, 1) both; }
+  /* Tacada directa a cámara: disparo potente desde la tronera con encaje elástico */
+  .e-zoom { animation: zoom .78s cubic-bezier(.18, 1.32, .38, 1) both; }
   @keyframes zoom {
-    0% { transform: translate(var(--sx), var(--sy)) scale(.08) rotate(-40deg); opacity: .4; }
-    60% { transform: translate(0, 0) scale(1.25) rotate(8deg); opacity: 1; }
+    0% { transform: translate(var(--sx), var(--sy)) scale(.08) rotate(-90deg); opacity: .35; }
+    58% { transform: translate(0, 0) scale(1.26) rotate(10deg); opacity: 1; }
     100% { transform: none; }
   }
 

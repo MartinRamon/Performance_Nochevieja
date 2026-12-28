@@ -1,14 +1,24 @@
 <script lang="ts">
-  // Bola del bombo: esfera dorada con número y, opcionalmente, miniatura dentro.
-  // `dentro`: la cara que enseña su contenido (ventana más amplia y el número en la insignia).
+  // Bola de billar del sorteo: esfera lacada con color clásico por decena, reflejo especular,
+  // ventana blanca con el número y, opcionalmente, miniatura (`thumbUrl` o `dentro`).
   import type { Dentro } from '../lib/extraccion';
   import { VENTANA } from '../lib/transicion';
   let { number, thumbUrl = null, size = 160, label = null, dentro = null }: {
     number: number; thumbUrl?: string | null; size?: number; label?: string | null; dentro?: Dentro | null;
   } = $props();
+
+  // Paleta de bolas de billar por decena (coincide con la mesa de billar de BomboFisico).
+  const PALETA: readonly [string, string, string][] = [
+    ['#fff6d5', '#f7c948', '#a36b00'], // 1–10 oro
+    ['#ffb8be', '#e02835', '#780914'], // 11–20 rojo
+    ['#bfe4ff', '#1e78e8', '#09347a'], // 21–30 azul
+    ['#ebd0ff', '#8e38d9', '#41106e'], // 31–40 morado
+    ['#ffd8b0', '#f27816', '#8a3404'], // 41–50 naranja
+  ];
+  const col = $derived(PALETA[Math.floor((Math.max(1, number) - 1) / 10) % PALETA.length]);
 </script>
 
-<div class="ball" style="--size:{size}px">
+<div class="ball" class:rayada={number % 2 === 0} style="--size:{size}px; --b1:{col[0]}; --b2:{col[1]}; --b3:{col[2]}">
   <div class="window" class:amplia={dentro} style:--v={dentro ? `${VENTANA * 100}%` : null}>
     {#if dentro?.tipo === 'imagen'}
       <img src={dentro.url} alt="" />
@@ -28,6 +38,7 @@
       <span class="num">{number}</span>
     {/if}
   </div>
+  <span class="glint" aria-hidden="true"></span>
   {#if thumbUrl || dentro}<span class="badge">{number}</span>{/if}
   {#if label}<span class="label">{label}</span>{/if}
 </div>
@@ -35,12 +46,22 @@
 <style>
   .ball {
     position: relative; width: var(--size); height: var(--size); border-radius: 50%; flex: none;
-    background: radial-gradient(circle at 32% 28%, var(--ball-1), var(--ball-2) 45%, var(--ball-3) 100%);
-    box-shadow: inset -10px -14px 30px rgba(0,0,0,.35), 0 10px 40px rgba(247, 201, 72, .45);
+    background: radial-gradient(circle at 32% 28%, var(--b1, var(--ball-1)), var(--b2, var(--ball-2)) 46%, var(--b3, var(--ball-3)) 100%);
+    box-shadow: inset -10px -14px 30px rgba(0,0,0,.4), 0 12px 38px rgba(0, 0, 0, .5), 0 0 28px rgba(247, 201, 72, .25);
     display: grid; place-items: center;
   }
+  .ball.rayada {
+    background:
+      linear-gradient(180deg, rgba(255, 252, 240, .86) 0 18%, transparent 18.5% 81.5%, rgba(255, 252, 240, .86) 82% 100%),
+      radial-gradient(circle at 32% 28%, var(--b1, var(--ball-1)), var(--b2, var(--ball-2)) 46%, var(--b3, var(--ball-3)) 100%);
+  }
+  .glint {
+    position: absolute; left: 18%; top: 12%; width: 26%; height: 15%; border-radius: 50%;
+    background: rgba(255, 255, 255, .42); transform: rotate(-28deg); pointer-events: none; z-index: 2;
+  }
   .window {
-    width: 68%; height: 68%; border-radius: 50%; background: #fff; overflow: hidden;
+    position: relative; z-index: 1;
+    width: 68%; height: 68%; border-radius: 50%; background: #fffdf8; overflow: hidden;
     display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center;
     box-shadow: inset 0 3px 10px rgba(0,0,0,.35);
   }
@@ -62,9 +83,9 @@
   }
   @keyframes vinilo { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .vinilo { animation: none; } }
-  .num { font-family: var(--font-display); color: #241040; font-size: calc(var(--size) * .3); }
+  .num { font-family: var(--font-display); color: #1d102c; font-size: calc(var(--size) * .3); }
   .badge {
-    position: absolute; right: 2%; bottom: 4%; min-width: 34%; height: 34%; border-radius: 999px;
+    position: absolute; right: 2%; bottom: 4%; min-width: 34%; height: 34%; border-radius: 999px; z-index: 3;
     background: var(--pink); color: #fff; font-family: var(--font-display); display: grid; place-items: center;
     font-size: calc(var(--size) * .14); box-shadow: 0 4px 12px rgba(0,0,0,.4); padding: 0 .3em;
   }
