@@ -7,6 +7,8 @@
   import Qr from '../../components/Qr.svelte';
   import BingoCard from '../../components/BingoCard.svelte';
   import Personaje from '../../components/Personaje.svelte';
+  import ConfirmModal from '../../components/ConfirmModal.svelte';
+  import { showToast } from '../../lib/toast.svelte';
   import { TOTEMS, totemDef } from '../../lib/totems';
 
   let { event, items, reload }: { event: BingoEvent; items: Item[]; reload: () => Promise<void> } = $props();
@@ -19,6 +21,8 @@
   let printFrom = $state(1);
   let printTo = $state(10);
   let previewN = $state(1);
+  let selectedBall = $state<number | null>(null);
+  let confirmUnfreeze = $state(false);
 
   const approved = $derived(items.filter((i) => i.status === 'approved'));
   const byBall = $derived(new Map(approved.filter((i) => i.ball_number != null).map((i) => [i.ball_number!, i])));
@@ -57,14 +61,15 @@
     catch (e) { error = (e as Error).message; return false; }
     finally { busy = false; }
   }
-  function freeze() {
+  async function freeze() {
     if (!Number.isInteger(numCards) || numCards < 1 || numCards > 999) { error = 'Indica un número de cartones entre 1 y 999.'; return; }
-    if (!confirm(`Se generarán ${numCards} cartones y se repartirán al azar ${approved.length} elementos aprobados entre los números del 1 al ${TOTAL_BALLS}. ¿Continuar?`)) return;
-    run(() => backend.freezeEvent(event.id, numCards));
+    const ok = await run(() => backend.freezeEvent(event.id, numCards));
+    if (ok) showToast(`${numCards} cartones generados.`, { tone: 'ok' });
   }
-  function unfreeze() {
-    if (!confirm('Se borrarán los cartones actuales y la asignación de números. Los cartones ya impresos o repartidos dejarán de ser válidos. ¿Continuar?')) return;
-    run(() => backend.unfreezeEvent(event.id));
+  async function doUnfreeze() {
+    confirmUnfreeze = false;
+    const ok = await run(() => backend.unfreezeEvent(event.id));
+    if (ok) showToast('Cartones deshechos.', { tone: 'info' });
   }
   async function print() {
     // Fijar el rango antes de recargar: loadRows() propone el siguiente rango libre.
@@ -121,7 +126,7 @@
         <div class="grow"><input readonly value={playerUrl} onfocus={(e) => e.currentTarget.select()} aria-label="Enlace de jugadores" /></div>
       </div>
       <hr />
-      <button class="danger small" disabled={busy} onclick={unfreeze}>Deshacer cartones</button>
+      <button class="danger small" disabled={busy} onclick={() => (confirmUnfreeze = true)}>Deshacer cartones</button>
     </section>
     <section class="card-panel">
       <h3>Vista previa</h3>
@@ -147,18 +152,48 @@
   </div>
   <section class="card-panel balls">
     <h3>Bolas y contenido</h3>
-    <p class="hint">Números con contenido asignado (pasa el ratón para ver el título). Para cambiar un número, ve a Moderación.</p>
+    <p class="hint">Toca cualquier bola con contenido para inspeccionarla. Para cambiar un número, ve a Moderación.</p>
     <div class="ballgrid">
       {#each Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1) as n (n)}
         {@const it = byBall.get(n)}
-        <div class="b" class:has={!!it} title={it ? `${n} · ${it.title}` : `${n} · solo número`}>
+        <button
+          type="button"
+          class="b"
+          class:has={!!it}
+          class:sel={selectedBall === n}
+          title={it ? `${n} · ${it.title}` : `${n} · solo número`}
+          onclick={() => (selectedBall = selectedBall === n ? null : n)}
+        >
           <span class="bn">{n}</span>{#if it}<span class="bk">{kindIcon[it.kind]}</span>{/if}
-        </div>
+        </button>
       {/each}
     </div>
+    {#if selectedBall != null}
+      {@const selItem = byBall.get(selectedBall)}
+      <div class="ball-detail">
+        <span class="chip">🎱 Bola {selectedBall}</span>
+        {#if selItem}
+          <strong>{kindIcon[selItem.kind]} {selItem.title}</strong>
+          <span class="hint">· {selItem.uploader_name ?? 'Anónimo'}</span>
+          <a class="btn small secondary" href={href(['admin', event.slug, 'moderacion'])}>Cambiar en Moderación →</a>
+        {:else}
+          <span class="hint">Solo número (sin contenido asignado).</span>
+        {/if}
+      </div>
+    {/if}
   </section>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}
+
+<ConfirmModal
+  open={confirmUnfreeze}
+  title="Deshacer cartones"
+  message="Se borrarán los cartones actuales y la asignación de números. Los cartones ya impresos o repartidos dejarán de ser válidos."
+  confirmLabel="Deshacer cartones"
+  danger
+  onConfirm={doUnfreeze}
+  onCancel={() => (confirmUnfreeze = false)}
+/>
 
 <style>
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; align-items: start; }
@@ -167,8 +202,14 @@
   hr { border: 0; border-top: 1px solid var(--border); margin: 1.2rem 0; }
   .balls { margin-top: 1rem; }
   .ballgrid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; max-width: 640px; }
-  .b { display: flex; gap: .2rem; align-items: center; justify-content: center; padding: .3rem 0; border-radius: 8px; background: var(--surface); color: var(--text-dim); font-size: .85rem; }
+  .b { display: flex; gap: .2rem; align-items: center; justify-content: center; padding: .34rem 0; border-radius: 8px; background: var(--surface); color: var(--text-dim); font-size: .85rem; box-shadow: none; border: 1.5px solid transparent; }
+  .b:hover { transform: none; border-color: rgba(255, 245, 224, .28); }
   .b.has { background: linear-gradient(180deg, var(--gold-2), var(--gold)); color: #2a1600; font-weight: 700; }
+  .b.sel { border-color: var(--pink); box-shadow: 0 0 0 2px rgba(255, 79, 163, .35); }
+  .ball-detail {
+    margin-top: .9rem; padding: .75rem .9rem; border-radius: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: .55rem;
+    background: rgba(255, 248, 234, .05); border: 1px solid var(--border-gold);
+  }
   .bk { font-size: .75rem; }
   .assign { max-height: 360px; overflow: auto; display: grid; gap: .3rem; font-size: .9em; }
   .arow { display: flex; align-items: center; gap: .5rem; }

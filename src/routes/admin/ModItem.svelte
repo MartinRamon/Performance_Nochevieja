@@ -5,6 +5,8 @@
   import { TOTAL_BALLS } from '../../lib/cards';
   import { SinConexion, cancion as pedirCancion, tituloCompleto, type Cancion } from '../../lib/deezer';
   import LogoDeezer from '../../components/LogoDeezer.svelte';
+  import ConfirmModal from '../../components/ConfirmModal.svelte';
+  import { showToast } from '../../lib/toast.svelte';
   import type { Item, ItemPatch } from '../../lib/types';
 
   interface Props {
@@ -22,6 +24,7 @@
   let mediaEl = $state<HTMLMediaElement | null>(null);
   let cancion = $state.raw<Cancion | null>(null);
   let sonando = $state(false);
+  let confirmDelete = $state(false);
   let alive = true;
 
   $effect(() => { title = item.title; });
@@ -98,8 +101,12 @@
     try { await backend.setBallNumber(item.id, ball); await onChanged(); } catch (e) { error = (e as Error).message; ball = item.ball_number; }
   }
   async function remove() {
-    if (!confirm(`¿Borrar definitivamente «${item.title}»?`)) return;
-    try { await backend.deleteItem(item.id); await onChanged(); } catch (e) { error = (e as Error).message; }
+    confirmDelete = false;
+    try {
+      await backend.deleteItem(item.id);
+      await onChanged();
+      showToast(`«${item.title}» borrado.`, { tone: 'info' });
+    } catch (e) { error = (e as Error).message; }
   }
   const icon: Record<string, string> = { image: '🖼️', video: '🎬', audio: '🎵', text: '💬' };
 </script>
@@ -152,11 +159,21 @@
     <div class="row">
       {#if item.status !== 'approved'}<button class="small" onclick={() => patch({ status: 'approved' })}>Aprobar</button>{/if}
       {#if item.status !== 'rejected'}<button class="small secondary" onclick={() => patch({ status: 'rejected' })}>Rechazar</button>{/if}
-      <button class="small danger" onclick={remove} aria-label="Borrar">🗑</button>
+      <button class="small danger" onclick={() => (confirmDelete = true)} aria-label="Borrar">🗑</button>
     </div>
     {#if error}<p class="error">{error}</p>{/if}
   </div>
 </article>
+
+<ConfirmModal
+  open={confirmDelete}
+  title="Borrar elemento"
+  message={`¿Borrar definitivamente «${item.title}»? Esta acción no se puede deshacer.`}
+  confirmLabel="Borrar"
+  danger
+  onConfirm={remove}
+  onCancel={() => (confirmDelete = false)}
+/>
 
 <style>
   .mod { padding: .7rem; display: grid; gap: .6rem; align-content: start; }

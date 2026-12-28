@@ -85,6 +85,7 @@
   }
 
   const pending = $derived(items.filter((i) => i.status === 'pending').length);
+  const approvedCount = $derived(items.filter((i) => i.status === 'approved').length);
 </script>
 
 <main class="container">
@@ -125,7 +126,28 @@
     <div class="row top">
       <a href={href(['admin'])} class="back">← Eventos</a>
       <h1 class="grow">{event.name}</h1>
+      {#if event.frozen}
+        <a class="btn small" href={href(['bombo', event.slug])} target="_blank">Abrir bombo ↗</a>
+      {/if}
     </div>
+    <section class="mission card-panel" aria-label="Estado de la preparación">
+      <a class="mstep" class:done={approvedCount > 0 && pending === 0} href={href(['admin', event.slug, 'moderacion'])}>
+        <span class="mdot">{approvedCount > 0 && pending === 0 ? '✓' : '1'}</span>
+        <span><strong>Contenido</strong><small>{approvedCount}/90 aprobados{pending ? ` · ${pending} pend.` : ''}</small></span>
+      </a>
+      <a class="mstep" class:done={event.frozen} href={href(['admin', event.slug, 'cartones'])}>
+        <span class="mdot">{event.frozen ? '✓' : '2'}</span>
+        <span><strong>Cartones</strong><small>{event.frozen ? `${event.num_cards} listos` : 'Por generar'}</small></span>
+      </a>
+      <a class="mstep" href={href(['presentador'])} target="_blank">
+        <span class="mdot">3</span>
+        <span><strong>Presentador</strong><small>Cabeza, traje y voz ↗</small></span>
+      </a>
+      <a class="mstep" class:done={event.frozen} href={href(['admin', event.slug, 'partida'])}>
+        <span class="mdot">4</span>
+        <span><strong>Partida</strong><small>{event.frozen ? 'Listo para abrir TV' : 'Requiere cartones'}</small></span>
+      </a>
+    </section>
     <nav class="tabs">
       {#each tabs as [id, label] (id)}
         <a href={href(['admin', event.slug, id])} class:active={tab === id}>
@@ -142,7 +164,7 @@
       {:else if tab === 'partida'}
         <Game {event} {items} />
       {:else}
-        <Config {event} {reload} />
+        <Config {event} {items} {reload} />
       {/if}
     {/key}
   {:else if error}
@@ -164,4 +186,23 @@
   .tabs a { padding: .6rem 1rem; text-decoration: none; color: var(--text-dim); border-bottom: 3px solid transparent; font-weight: 600; }
   .tabs a.active { color: var(--gold); border-color: var(--gold); }
   .badge { background: var(--pink); color: #fff; border-radius: 999px; padding: 0 .5em; margin-left: .4em; font-size: .8em; }
+  .mission {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: .6rem;
+    padding: .75rem .9rem; margin-bottom: 1rem;
+  }
+  .mstep {
+    display: flex; align-items: center; gap: .6rem; padding: .45rem .6rem; border-radius: 12px;
+    text-decoration: none; color: var(--text); background: rgba(255, 248, 234, .03);
+    border: 1px solid rgba(255, 248, 234, .08); transition: border-color .18s, background .18s;
+  }
+  .mstep:hover { border-color: var(--border-gold); background: rgba(247, 201, 72, .08); }
+  .mstep.done { border-color: rgba(61, 220, 132, .35); }
+  .mstep span:last-child { display: grid; line-height: 1.2; }
+  .mstep strong { font-size: .88rem; }
+  .mstep small { font-size: .76rem; color: var(--text-dim); }
+  .mdot {
+    width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center;
+    font-family: var(--font-display); font-size: .78rem; background: var(--surface-strong); color: var(--gold-2);
+  }
+  .mstep.done .mdot { background: rgba(61, 220, 132, .22); color: var(--green); }
 </style>

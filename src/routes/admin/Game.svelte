@@ -4,10 +4,13 @@
   import { clearGame } from '../../lib/game';
   import { formatSeconds } from '../../lib/media';
   import { href } from '../../lib/router.svelte';
+  import { showToast } from '../../lib/toast.svelte';
   import type { BingoEvent, Item } from '../../lib/types';
+  import ConfirmModal from '../../components/ConfirmModal.svelte';
 
   let { event, items }: { event: BingoEvent; items: Item[] } = $props();
   let msg = $state('');
+  let confirmReset = $state(false);
 
   const balls = $derived(items.filter((i) => i.status === 'approved' && i.ball_number != null));
   const ANIM = 2; // s de animación de extracción
@@ -25,6 +28,13 @@
     const ks = (await keys()).filter((k) => String(k).startsWith('cache:'));
     for (const k of ks) await del(k);
     msg = `Caché de medios borrada (${ks.length} ficheros).`;
+    showToast(msg, { tone: 'ok' });
+  }
+  function doReset() {
+    confirmReset = false;
+    clearGame(event.slug);
+    msg = 'Partida reiniciada.';
+    showToast(msg, { tone: 'ok' });
   }
 </script>
 
@@ -63,13 +73,23 @@
       <h3>Mantenimiento (este navegador)</h3>
       <p class="hint">El estado de la partida se guarda en el navegador de la pantalla anfitrión.</p>
       <div class="row">
-        <button class="danger small" onclick={() => { if (confirm('¿Reiniciar la partida en este navegador? Se perderá el orden de bolas actual.')) { clearGame(event.slug); msg = 'Partida reiniciada.'; } }}>Reiniciar partida</button>
+        <button class="danger small" onclick={() => (confirmReset = true)}>Reiniciar partida</button>
         <button class="secondary small" onclick={clearCache}>Borrar caché de medios</button>
       </div>
       {#if msg}<p class="ok">{msg}</p>{/if}
     </section>
   </div>
 {/if}
+
+<ConfirmModal
+  open={confirmReset}
+  title="Reiniciar partida"
+  message="Se perderá el orden de bolas actual en este navegador y la partida volverá a empezar desde cero."
+  confirmLabel="Reiniciar"
+  danger
+  onConfirm={doReset}
+  onCancel={() => (confirmReset = false)}
+/>
 
 <style>
   .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; align-items: start; }
