@@ -12,6 +12,7 @@
   import { Escena } from '../lib/presentadorEscena';
   import { bocaDeAudio, vocesEs } from '../lib/voz';
   import { cargarConfig, elevenConfigDe, guardarConfig, type ConfigPresentador } from '../lib/presentadorConfig';
+  import { procesarFotoPresentador } from '../lib/fotoPresentador';
   import {
     contarCacheEleven, frasesPrecarga, limpiarCacheEleven, listarVocesEleven, sintetizarEleven, type ElevenVoice,
   } from '../lib/elevenlabs';
@@ -30,6 +31,8 @@
   let audioEl = $state<HTMLAudioElement | null>(null);
   let aviso = $state('');
   let pararAudio: (() => void) | null = null;
+  let mostrarGuia = $state(true);
+  let ajustandoMandibula = $state(false);
 
   const reducido = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const actor = new Actor({ calma: reducido });
@@ -216,21 +219,20 @@
     const file = (e.currentTarget as HTMLInputElement).files?.[0];
     if (!file) return;
     aviso = '';
-    // Se reduce a 512 px para que quepa en el almacenamiento del navegador.
-    let img: ImageBitmap | null = null;
     try {
-      img = await createImageBitmap(file);
-      const k = Math.min(1, 512 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-      cfg.foto = c.toDataURL('image/jpeg', 0.85);
+      const { dataUrl, recorte } = await procesarFotoPresentador(file);
+      cfg.foto = dataUrl;
       cfg.variante = 'foto';
-      cfg.ajuste = { ...AJUSTE_FOTO };
+      cfg.ajuste = { ...AJUSTE_FOTO, recorte };
+      mostrarGuia = true;
+      showToast(
+        recorte === 'silueta'
+          ? 'Foto sin fondo detectada: se mantiene la silueta real.'
+          : 'Foto cargada con recorte en óvalo. Para la silueta real del pelo, sube un PNG sin fondo.',
+        { tone: 'ok' },
+      );
     } catch {
       aviso = 'No se ha podido leer esa imagen. Prueba con otro fichero.';
-    } finally {
-      img?.close();
     }
   }
   function subirAudio(e: Event) {
@@ -251,6 +253,8 @@
   }
 </script>
 
+<svelte:window onpointerup={() => (ajustandoMandibula = false)} onpointercancel={() => (ajustandoMandibula = false)} />
+
 <div class="lab">
   <section class="escenario" bind:this={escenarioEl}>
     <div class="tablas"></div>
@@ -261,7 +265,9 @@
       {/each}
     </div>
     <div class="pj" bind:this={presEl}>
-      <Presentador {actor} variante={cfg.variante} traje={cfg.traje} foto={cfg.foto} ajuste={cfg.ajuste} {dice} size={presW} />
+      <Presentador {actor} variante={cfg.variante} traje={cfg.traje} foto={cfg.foto} ajuste={cfg.ajuste} {dice} size={presW}
+        guiaMandibula={cfg.variante === 'foto' && !!cfg.foto && (mostrarGuia || ajustandoMandibula)}
+        abrirMandibula={ajustandoMandibula} />
     </div>
   </section>
 
@@ -300,17 +306,31 @@
       <legend>Cabeza</legend>
       <label class="opt"><input type="radio" bind:group={cfg.variante} value="cartulina" /> Dibujada en cartulina</label>
       <label class="opt"><input type="radio" bind:group={cfg.variante} value="foto" disabled={!cfg.foto} /> Foto recortada (mandíbula articulada)</label>
-      <label for="foto">Foto de la cara (de frente, boca cerrada)</label>
+      <label for="foto">Foto de la cara (de frente, boca cerrada; mejor PNG sin fondo)</label>
       <input id="foto" type="file" accept="image/*" onchange={subirFoto} />
       {#if cfg.variante === 'foto' && cfg.foto}
+        <div class="row wrap">
+          <label class="opt"><input type="radio" bind:group={cfg.ajuste.recorte} value="silueta" /> Silueta real (PNG sin fondo)</label>
+          <label class="opt"><input type="radio" bind:group={cfg.ajuste.recorte} value="ovalo" /> Recorte en óvalo</label>
+        </div>
         <div class="sliders">
-          <label>Línea de la mandíbula <input type="range" min="0.45" max="0.9" step="0.01" bind:value={cfg.ajuste.mandibula} /></label>
+          <label>Línea de la mandíbula
+            <input type="range" min="0.35" max="0.9" step="0.01" bind:value={cfg.ajuste.mandibula}
+              onpointerdown={() => (ajustandoMandibula = true)}
+              onpointerup={() => (ajustandoMandibula = false)}
+              onpointercancel={() => (ajustandoMandibula = false)}
+              onblur={() => (ajustandoMandibula = false)} />
+          </label>
           <label>Zoom <input type="range" min="0.6" max="2.5" step="0.01" bind:value={cfg.ajuste.zoom} /></label>
           <label>Horizontal <input type="range" min="-60" max="60" step="1" bind:value={cfg.ajuste.ox} /></label>
           <label>Vertical <input type="range" min="-60" max="60" step="1" bind:value={cfg.ajuste.oy} /></label>
         </div>
-        <p class="hint">Coloca la línea justo entre los labios: lo que queda debajo es lo que baja al hablar.</p>
-        <button class="secondary small" onclick={() => { cfg.foto = null; cfg.variante = 'cartulina'; }}>Quitar foto</button>
+        <label class="opt"><input type="checkbox" bind:checked={mostrarGuia} /> Mostrar línea guía de la mandíbula (solo en pruebas)</label>
+        <p class="hint">Coloca la línea dorada justo entre los labios: al arrastrarla se abre la boca para ver el corte en directo.</p>
+        <div class="row wrap">
+          <button type="button" class="secondary small" onclick={decirTexto}>▶ Probar boca hablando</button>
+          <button type="button" class="secondary small" onclick={() => { cfg.foto = null; cfg.variante = 'cartulina'; }}>Quitar foto</button>
+        </div>
       {/if}
     </fieldset>
 
