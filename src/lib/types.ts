@@ -16,7 +16,7 @@ export const DEFAULT_SETTINGS: EventSettings = {
   textSeconds: 10,
   revealSeconds: 6,
   numberSeconds: 4,
-  countdownSeconds: 3,
+  countdownSeconds: 0,
   maxClipSeconds: 20,
   autoAdvance: true,
 };

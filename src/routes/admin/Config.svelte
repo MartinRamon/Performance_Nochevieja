@@ -19,21 +19,21 @@
   const uploadUrl = $derived(absoluteUrl(href(['subir', event.slug], { c: event.upload_code })));
 
   const PRESETS: { id: string; label: string; values: Omit<EventSettings, 'autoAdvance'> }[] = [
-    { id: 'agil', label: '⚡ Fiesta ágil', values: { countdownSeconds: 2, imageSeconds: 7, textSeconds: 8, maxClipSeconds: 15, revealSeconds: 4, numberSeconds: 4 } },
-    { id: 'estandar', label: '🎉 Estándar', values: { countdownSeconds: 3, imageSeconds: 10, textSeconds: 12, maxClipSeconds: 20, revealSeconds: 6, numberSeconds: 5 } },
-    { id: 'relajada', label: '🥂 Relajada', values: { countdownSeconds: 3, imageSeconds: 14, textSeconds: 16, maxClipSeconds: 25, revealSeconds: 8, numberSeconds: 7 } },
+    { id: 'agil', label: '⚡ Fiesta ágil', values: { countdownSeconds: 0, imageSeconds: 7, textSeconds: 8, maxClipSeconds: 15, revealSeconds: 4, numberSeconds: 4 } },
+    { id: 'estandar', label: '🎉 Estándar', values: { countdownSeconds: 0, imageSeconds: 10, textSeconds: 12, maxClipSeconds: 20, revealSeconds: 6, numberSeconds: 5 } },
+    { id: 'relajada', label: '🥂 Relajada', values: { countdownSeconds: 0, imageSeconds: 14, textSeconds: 16, maxClipSeconds: 25, revealSeconds: 8, numberSeconds: 7 } },
   ];
 
   const approved = $derived(items.filter((i) => i.status === 'approved'));
   const estTotalS = $derived.by(() => {
-    const ANIM = 2;
+    const ANIM = 2.7; // saque de billar + salida de bola
     const perBall = (i: Item) => {
       const show = i.kind === 'image' ? s.imageSeconds : i.kind === 'text' ? s.textSeconds
         : i.clip_start != null && i.clip_end != null ? i.clip_end - i.clip_start : Math.min(i.duration_s ?? s.maxClipSeconds, s.maxClipSeconds);
-      return show + s.revealSeconds + s.countdownSeconds + ANIM + DURACION.asomar / 1000;
+      return show + s.revealSeconds + ANIM + DURACION.asomar / 1000;
     };
     const countWithContent = Math.min(TOTAL_BALLS, approved.length);
-    const numOnly = s.countdownSeconds + ANIM + s.numberSeconds;
+    const numOnly = ANIM + s.numberSeconds;
     return approved.slice(0, countWithContent).reduce((a, i) => a + perBall(i), 0) + (TOTAL_BALLS - countWithContent) * numOnly;
   });
 
@@ -52,7 +52,6 @@
     } catch (e) { error = (e as Error).message; }
   }
   const fields: [keyof EventSettings, string, number, number][] = [
-    ['countdownSeconds', 'Cuenta atrás antes de cada bola (s)', 0, 10],
     ['imageSeconds', 'Tiempo para adivinar una imagen (s)', 2, 60],
     ['textSeconds', 'Tiempo para adivinar un texto (s)', 2, 60],
     ['maxClipSeconds', 'Duración máxima de clip de vídeo/audio (s)', 5, 60],

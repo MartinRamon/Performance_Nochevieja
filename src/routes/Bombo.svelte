@@ -43,7 +43,6 @@
   let g = $state<GameState | null>(null);
   let paused = $state(false);
   let needsGesture = $state(false);
-  let count = $state(0);
   let tProgress = $state(0);
   let mediaEl = $state<HTMLMediaElement | null>(null);
   let cardRows = $state<CardRow[]>([]);
@@ -116,6 +115,7 @@
   let sequiaTimer: ReturnType<typeof setTimeout> | undefined;
   let lineCelebrationTimer: ReturnType<typeof setTimeout> | undefined;
   let lineActorTimer: ReturnType<typeof setTimeout> | undefined;
+  let unsubVoz: (() => void) | null = null;
   let stopFireworks: (() => void) | null = null;
   let wakeLock: { release?: () => Promise<void> } | null = null;
   let wakeLockWanted = false;
@@ -418,8 +418,29 @@
   }
 
   // ---------- flujo de la partida ----------
-  // cuenta atrás → extracción (se canta el número: es cuando se marca) →
-  //   con contenido: reproducción → revelado del título;  sin contenido: solo el número.
+  // saque de billar → extracción (se canta el número y su frase) →
+  //   con contenido: giro de miniatura → reproducción → revelado;  sin contenido: solo el número.
+  function limpiarEsperaVoz() {
+    unsubVoz?.();
+    unsubVoz = null;
+  }
+  /** Espera a que el presentador acabe la frase en curso antes de pasar al siguiente paso (con tope). */
+  function esperarVoz(done: () => void, maxMs = 4500) {
+    limpiarEsperaVoz();
+    if (!conPresentador || !escena.hablando) { done(); return; }
+    let fired = false;
+    const go = () => {
+      if (fired) return;
+      fired = true;
+      limpiarEsperaVoz();
+      clearTimer();
+      done();
+    };
+    unsubVoz = escena.cuandoCalle(() => {
+      if (!paused && !verifyOpen) go();
+    });
+    startTimer(maxMs, go);
+  }
   async function begin() {
     sfx.unlock();
     if (!g) { g = newGame(slug, event!.card_seed!); persist(); }
@@ -427,26 +448,25 @@
     await acquireWakeLock();
     if (g.bingoWinners.length || g.index >= g.order.length) { phase = 'finished'; return; }
     if (g.index === 0 && conPresentador) {
+      phase = 'countdown';
       actor.entrar();
-      clearTimeout(inicioTimer);
-      inicioTimer = setTimeout(() => { if (!paused && !verifyOpen && phase !== 'play') presentar('inicio'); }, 900);
+      presentar('inicio');
+      esperarVoz(nextBall, 4200);
+      return;
     }
     nextBall();
   }
   function persist() { if (g) saveGame($state.snapshot(g) as GameState); }
 
   function nextBall() {
+    limpiarEsperaVoz();
     if (!g) return;
     if (g.index >= g.order.length) { phase = 'finished'; return; }
     phase = 'countdown';
     prepararCancion(byBall.get(g.order[g.index]));
     if (conPresentador) tick().then(() => { ubicar(); actor.cuentaAtras(); });
-    const n = settings.countdownSeconds;
-    if (n <= 0) { extract(); return; }
-    count = n;
-    sfx.tick(count, aUna > 0);
-    const step = () => { if (count <= 1) { extract(); return; } count--; sfx.tick(count, aUna > 0); startTimer(1000, step); };
-    startTimer(1000, step);
+    // Sin cuenta atrás numérica: breve gesto de apuntado con el taco antes de romper el triángulo.
+    startTimer(650, extract);
   }
   function extract() {
     g!.index++;
@@ -499,17 +519,21 @@
     startTimer(DURACION.asomar, afterExtract);
   }
   function afterExtract() {
-    if (current) play();
-    else showNumberOnly();
+    // Espera a que el presentador termine de cantar la frase de la bola antes de abrir el contenido.
+    esperarVoz(() => {
+      if (current) play();
+      else showNumberOnly();
+    }, 4500);
   }
   function showNumberOnly() {
+    limpiarEsperaVoz();
     clearTimer();
     phase = 'reveal';
     scheduleNext(settings.numberSeconds);
   }
   function scheduleNext(secs: number) {
     if (g!.index >= g!.order.length) startTimer(secs * 1000, () => (phase = 'finished'));
-    else if (settings.autoAdvance) startTimer(secs * 1000, nextBall);
+    else if (settings.autoAdvance) startTimer(secs * 1000, () => esperarVoz(nextBall, 3000));
   }
   function captureBallAnchor(selector: string): BallAnchor | null {
     if (!stageEl) return null;
@@ -702,10 +726,11 @@
   }
   function skip() {
     if (verifyOpen) return;
+    limpiarEsperaVoz();
     if (paused) togglePause();
     if (phase === 'ready') begin();
     else if (phase === 'countdown') { clearTimer(); extract(); }
-    else if (phase === 'extract') { if (saliendo) emerger(currentBall!, null); else { clearTimer(); afterExtract(); } }
+    else if (phase === 'extract') { if (saliendo) emerger(currentBall!, null); else { clearTimer(); if (current) play(); else showNumberOnly(); } }
     else if (phase === 'play') reveal();
     else if (phase === 'reveal') { clearTimer(); nextBall(); }
     else if (phase === 'finished') { if (premios) entrega?.avanzar(); else entregar(); }
@@ -856,6 +881,7 @@
   });
   onDestroy(() => {
     alive = false;
+    limpiarEsperaVoz();
     clearTimer();
     clearTimeout(hideControlsTimer);
     clearInterval(filaTimer);
@@ -923,7 +949,6 @@
             <BomboFisico numeros={enBombo} modo={phase === 'ready' ? 'reposo' : 'mezcla'} size={bomboW}
               extraer={phase === 'extract' && saliendo ? currentBall : null} pausado={paused} quieto={fuera} onSale={emerger} />
           </div>
-          {#if phase === 'countdown'}<div class="cuenta" style="font-size:{Math.round(bomboW * 0.28)}px">{#key count}<div class="count">{count}</div>{/key}</div>{/if}
           {#if fuera && currentBall != null}
             <div class="sale" style="width:{ballSize}px; height:{ballSize}px">
               <Salida number={currentBall} {entrada} especial={ESPECIALES[currentBall] ?? null} desde={boca} size={ballSize} {dentro} {asoma} />
@@ -1225,18 +1250,11 @@
   .playing strong { color: var(--gold); }
   .counter { font-family: var(--font-display); font-size: 1.3rem; color: var(--gold-2); }
 
-  .count {
-    position: absolute; font-family: var(--font-display); font-size: min(38vh, 30vw); color: var(--gold);
-    text-shadow: 0 0 60px rgba(247,201,72,.8), 0 8px 0 var(--gold-3); animation: countpop 1s ease-out both;
-  }
-  @keyframes countpop { from { transform: scale(2.2); opacity: 0; } 40% { transform: scale(1); opacity: 1; } to { transform: scale(.85); opacity: .2; } }
   .pop { animation: pop .9s cubic-bezier(.2, 1.6, .4, 1) both; }
   @keyframes pop { from { transform: translateY(-120px) scale(.2) rotate(-200deg); opacity: 0; } to { transform: none; opacity: 1; } }
   .zona-bombo { position: relative; flex: none; }
   .cuerpo-bombo { transition: transform .6s cubic-bezier(.3, .7, .3, 1), opacity .6s; transform-origin: 50% var(--cy); }
   .atras .cuerpo-bombo { transform: scale(.62); opacity: .3; }
-  .cuenta { position: absolute; left: 0; right: 0; top: calc(var(--cy) - .12em); display: grid; place-items: center; height: 0; z-index: 3; }
-  .cuenta .count { position: static; font-size: 1em; line-height: 1; z-index: 3; }
   .sale { position: absolute; left: 50%; top: var(--cy); transform: translate(-50%, -50%); z-index: 2; }
   .rotulo { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; display: grid; justify-items: center; z-index: 2; }
   .rotulo .big-hint { margin: .2rem 0 0; }
@@ -1377,7 +1395,7 @@
   .quote-stage {
     position: relative; z-index: 1; width: min(920px, 84%); padding: clamp(2rem, 5vh, 3.8rem) clamp(2rem, 5vw, 4rem);
     border-radius: 28px; overflow: hidden;
-    background: linear-gradient(155deg, rgba(44, 15, 76, .88), rgba(14, 6, 30, .94));
+    background: linear-gradient(155deg, rgba(16, 46, 33, .92), rgba(9, 13, 17, .96));
     border: 1px solid var(--border-gold);
     box-shadow: 0 24px 70px rgba(0, 0, 0, .65), inset 0 1px 0 rgba(255, 235, 170, .25);
     animation: quote-unfold .54s var(--ease-out) both;
@@ -1413,7 +1431,6 @@
   .paused .kenburns,
   .paused .tapa,
   .paused .ambient,
-  .paused .count,
   .paused :global(.salida),
   .paused :global(.salida *) { animation-play-state: paused; }
   @keyframes eq { to { height: 100%; } }
@@ -1445,16 +1462,16 @@
   .names { font-size: 2rem; font-weight: 700; margin: 0; }
 
   .pause-overlay {
-    position: absolute; inset: 0; z-index: 5; border-radius: 0; background: rgba(8, 3, 24, .68); backdrop-filter: blur(8px); color: var(--gold);
+    position: absolute; inset: 0; z-index: 5; border-radius: 0; background: rgba(7, 10, 14, .72); backdrop-filter: blur(8px); color: var(--gold);
     font-family: var(--font-display); font-size: 3rem; box-shadow: none; justify-content: center;
   }
   .celebration {
     position: absolute; z-index: 6; top: 42%; left: 50%; transform: translate(-50%, -50%);
     display: grid; justify-items: center; gap: .6rem; text-align: center;
     padding: 1.6rem 2.6rem; border-radius: 28px;
-    background: linear-gradient(160deg, rgba(46, 12, 74, .92), rgba(16, 5, 34, .94));
+    background: linear-gradient(160deg, rgba(16, 52, 36, .94), rgba(10, 13, 18, .96));
     border: 2px solid var(--gold);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, .7), 0 0 60px rgba(247, 201, 72, .35);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, .7), 0 0 60px rgba(240, 193, 75, .35);
     backdrop-filter: blur(12px);
     animation: cel-pop 4s var(--ease-out) both; width: min(860px, 88%);
   }
@@ -1470,9 +1487,9 @@
   }
   .controls {
     position: absolute; bottom: calc(var(--fila-h) + .6rem); left: 50%; transform: translateX(-50%); display: flex; gap: .45rem; z-index: 7;
-    background: rgba(12, 5, 28, .76); border: 1px solid var(--border); backdrop-filter: blur(12px);
+    background: rgba(10, 14, 18, .82); border: 1px solid var(--border); backdrop-filter: blur(12px);
     padding: .45rem .55rem; border-radius: 999px; opacity: 0; transition: opacity .3s;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .5);
   }
   .controls.visible { opacity: 1; }
   .controls.abajo { bottom: 1.2rem; }
@@ -1488,7 +1505,7 @@
   }
 
   .side {
-    background: rgba(8, 3, 22, .48); backdrop-filter: blur(10px); border-left: 1px solid var(--border);
+    background: rgba(8, 12, 15, .64); backdrop-filter: blur(10px); border-left: 1px solid var(--border);
     padding: 1rem; overflow: auto; transition: opacity .45s var(--ease-out);
   }
   .side.dim { opacity: .42; }
@@ -1572,8 +1589,8 @@
     .fila, .sitio { transition: none; }
   }
 
-  .modal { position: fixed; inset: 0; z-index: 20; background: rgba(5,2,18,.75); display: grid; place-items: center; padding: 1rem; }
-  .box { width: min(760px, 96vw); max-height: 94vh; overflow: auto; background: #1b0b33; }
+  .modal { position: fixed; inset: 0; z-index: 20; background: rgba(5, 8, 12, .8); display: grid; place-items: center; padding: 1rem; }
+  .box { width: min(760px, 96vw); max-height: 94vh; overflow: auto; background: #10171a; }
   .vcard { margin: 1rem 0; }
   .big-msg { font-size: 1.3rem; font-weight: 700; }
   .row label { margin: 0; }
