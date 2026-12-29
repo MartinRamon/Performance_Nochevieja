@@ -19,13 +19,18 @@ describe('mesa de billar física', () => {
     expect(Math.max(...v.map((p) => p.x))).toBeGreaterThan(80);
   });
 
-  it('al extraer rompe el triángulo y mete la bola pedida en la tronera en tiempo acotado', () => {
+  it('al extraer rompe el triángulo, varía de tronera sin repetir seguida y rebobina al triángulo', () => {
     const b = nuevo();
     b.modo = 'mezcla';
     avanza(b, 400);
-    for (const n of [15, 1, 50, 31]) {
+    const troneras: number[] = [];
+    for (const n of [15, 1, 50, 31, 12, 22]) {
       let t = 0, salio = -1;
       b.extraer(n, (x) => { expect(x).toBe(n); salio = t; });
+      const ti = b.estadoTaco().troneraActiva;
+      expect(ti).not.toBeNull();
+      if (troneras.length) expect(ti).not.toBe(troneras.at(-1));
+      troneras.push(ti!);
       expect(b.extrayendo).toBe(n);
       while (salio < 0 && t < 2500) { b.avanzar(PASO); t += PASO; }
       expect(salio).toBeGreaterThan(100);
@@ -39,7 +44,8 @@ describe('mesa de billar física', () => {
       expect(b.estadoTaco().blanca.x).toBeLessThan(-180);
       expect(b.vista().every((p) => Math.abs(p.x) <= MESA_X && Math.abs(p.y) <= MESA_Y)).toBe(true);
     }
-    expect(b.cuantas).toBe(TOTAL_BALLS - 4);
+    expect(new Set(troneras).size).toBeGreaterThanOrEqual(3);
+    expect(b.cuantas).toBe(TOTAL_BALLS - 6);
   });
 
   it('una bola que ya no está sale al momento', () => {
