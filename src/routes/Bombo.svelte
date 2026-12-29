@@ -9,7 +9,7 @@
   import { LiveHost, type LivePhase, type LiveStatus, type SalaEvent } from '../lib/live';
   import { href, route } from '../lib/router.svelte';
   import Presentador from '../components/Presentador.svelte';
-  import { APODOS, varsBola, type Disparador, type Vars } from '../lib/presentador';
+  import { APODOS, debeDecirSuelta, esperaSueltaMs, varsBola, type Disparador, type Vars } from '../lib/presentador';
   import { vocesEs } from '../lib/voz';
   import { DURACION, ESPECIALES, dentroDe, duracionSalida, siguienteEntrada, type Entrada } from '../lib/extraccion';
   import { Actor, type Punto } from '../lib/actuacion';
@@ -77,6 +77,7 @@
   let ultimoAUna = -Infinity;
   let sequiaDicha = false;
   let ultimaSuelta = 0;
+  let sueltasDichas = 0;
   // Bombo físico: mientras la bola sube por el tubo todavía no ha «salido» (ni la TV ni los móviles la muestran).
   let saliendo = $state(false);
   let boca = $state({ dx: 0, dy: -200 });
@@ -299,8 +300,8 @@
   // El comportamiento (gestos, paseos, miradas) lo decide el actor (src/lib/actuacion.ts); aquí
   // solo se le cuenta lo que pasa en la partida y dónde están la bola y cada personaje.
   /** Dice una frase del guion. Una frase no corta a otra de más prioridad (celebraciones > avisos > bolas). */
-  function presentar(on: Disparador, v: Vars = {}, prioridad = 1, o: { numero?: Punto; nombre?: Punto } = {}) {
-    if (conPresentador) escena.frase(on, v, { prioridad, ...o });
+  function presentar(on: Disparador, v: Vars = {}, prioridad = 1, o: { numero?: Punto; nombre?: Punto } = {}): string | null {
+    return conPresentador ? escena.frase(on, v, { prioridad, ...o }) : null;
   }
   /** Calla al presentador (p. ej., antes de un vídeo o audio: el contenido manda). */
   function callar() {
@@ -444,7 +445,7 @@
   }
   async function begin() {
     sfx.unlock();
-    if (!g) { g = newGame(slug, event!.card_seed!); persist(); }
+    if (!g) { g = newGame(slug, event!.card_seed!); ultimaSuelta = 0; sueltasDichas = 0; persist(); }
     wakeLockWanted = true;
     await acquireWakeLock();
     if (g.bingoWinners.length || g.index >= g.order.length) { phase = 'finished'; return; }
@@ -533,18 +534,36 @@
     scheduleNext(settings.numberSeconds);
   }
   function scheduleNext(secs: number) {
-    if (g!.index >= g!.order.length) startTimer(secs * 1000, () => (phase = 'finished'));
-    else if (settings.autoAdvance) {
-      startTimer(secs * 1000, () => esperarVoz(() => {
-        // Cada 4 bolas, el presentador suelta una frase aleatoria del grupo entre turnos sin pisar nada.
-        if (conPresentador && g && g.index >= 3 && g.index - ultimaSuelta >= 4 && !paused && !verifyOpen) {
-          ultimaSuelta = g.index;
-          presentar('suelta', {}, 1);
-          esperarVoz(nextBall, 7000);
-          return;
+    if (g!.index >= g!.order.length) {
+      startTimer(secs * 1000, () => (phase = 'finished'));
+      return;
+    }
+    const minFaltanBingo = cards.length
+      ? cards.reduce((min, c) => Math.min(min, checkCard(c, drawnSet).missing), Infinity)
+      : null;
+    const tocaSuelta = conPresentador && !!g && debeDecirSuelta({
+      bola: g.index,
+      ultimaSuelta,
+      dichas: sueltasDichas,
+      minFaltanBingo,
+    });
+    if (tocaSuelta) {
+      startTimer(esperaSueltaMs(secs), () => esperarVoz(() => {
+        if (conPresentador && g && !paused && !verifyOpen) {
+          const dicha = presentar('suelta', {}, 1);
+          if (dicha) {
+            ultimaSuelta = g.index;
+            sueltasDichas++;
+            if (settings.autoAdvance) esperarVoz(nextBall, 9500);
+            return;
+          }
         }
-        nextBall();
+        if (settings.autoAdvance) nextBall();
       }, 3000));
+      return;
+    }
+    if (settings.autoAdvance) {
+      startTimer(secs * 1000, () => esperarVoz(nextBall, 3000));
     }
   }
   function captureBallAnchor(selector: string): BallAnchor | null {

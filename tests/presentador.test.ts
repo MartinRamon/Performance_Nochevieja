@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { TOTAL_BALLS } from '../src/lib/cards';
-import { APODOS, FRASES, FRASES_BOLA, Guion, duracion, varsBola, visemaPorVolumen, visemas } from '../src/lib/presentador';
+import { TOTAL_BALLS, checkCard, generateCards } from '../src/lib/cards';
+import { APODOS, FRASES, FRASES_BOLA, Guion, TOTAL_SUELTAS, debeDecirSuelta, duracion, esperaSueltaMs, varsBola, visemaPorVolumen, visemas } from '../src/lib/presentador';
+import { seededRng, shuffle } from '../src/lib/rng';
 
 /** Generador pseudoaleatorio fijo (mulberry32) para pruebas reproducibles. */
 function rng(seed = 1) {
@@ -59,6 +60,57 @@ describe('guion del presentador', () => {
 
   it('cada frase usa solo variables conocidas', () => {
     for (const f of FRASES) expect(f.t.replace(/\{(n|apodo|cantado|quien|nombre|k)\}/g, '')).not.toMatch(/\{|\}/);
+  });
+});
+
+describe('planificación de frases extra', () => {
+  it('reparte las 12 frases extra en la primera mitad sin repetir tras terminar', () => {
+    const bolas: number[] = [];
+    let ultima = 0;
+    for (let bola = 1; bola <= TOTAL_BALLS; bola++) {
+      if (debeDecirSuelta({ bola, ultimaSuelta: ultima, dichas: bolas.length })) {
+        bolas.push(bola);
+        ultima = bola;
+      }
+    }
+    expect(bolas).toHaveLength(TOTAL_SUELTAS);
+    expect(bolas[0]).toBe(2);
+    expect(bolas[bolas.length - 1]).toBeLessThanOrEqual(26);
+  });
+
+  it('acelera si se saltaron turnos o un cartón se acerca al bingo para no dejar frases sin decir', () => {
+    expect(debeDecirSuelta({ bola: 18, ultimaSuelta: 17, dichas: 2 })).toBe(true);
+    expect(debeDecirSuelta({ bola: 14, ultimaSuelta: 13, dichas: 5, minFaltanBingo: 2 })).toBe(true);
+    expect(debeDecirSuelta({ bola: 25, ultimaSuelta: 23, dichas: TOTAL_SUELTAS, minFaltanBingo: 1 })).toBe(false);
+  });
+
+  it('dice las 12 frases extra antes de que alguien cante bingo en partidas de 25 cartones', () => {
+    for (let s = 0; s < 30; s++) {
+      const cards = generateCards(25, `bingo-${s}`);
+      const order = shuffle(Array.from({ length: TOTAL_BALLS }, (_, i) => i + 1), seededRng(`ord-${s}`));
+      const drawn = new Set<number>();
+      let dichas = 0;
+      let ultima = 0;
+      for (let i = 0; i < order.length; i++) {
+        drawn.add(order[i]);
+        const minFaltanBingo = cards.reduce((m, c) => Math.min(m, checkCard(c, drawn).missing), Infinity);
+        if (minFaltanBingo === 0) break;
+        if (debeDecirSuelta({ bola: i + 1, ultimaSuelta: ultima, dichas, minFaltanBingo })) {
+          dichas++;
+          ultima = i + 1;
+        }
+      }
+      expect(dichas).toBe(TOTAL_SUELTAS);
+    }
+  });
+
+  it('esperaSueltaMs reduce ligeramente el tiempo antes de la frase extra respecto al turno normal', () => {
+    for (const secs of [2, 4, 5, 6, 8]) {
+      const ms = esperaSueltaMs(secs);
+      expect(ms).toBeGreaterThanOrEqual(1000);
+      expect(ms).toBeLessThanOrEqual(3500);
+      expect(ms).toBeLessThan(secs * 1000);
+    }
   });
 });
 

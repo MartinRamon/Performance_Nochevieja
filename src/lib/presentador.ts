@@ -188,6 +188,53 @@ export function varsBola(n: number, apodos: Record<number, string> = APODOS, can
   return { n, apodo: apodos[n], cantado: apodos === APODOS ? cantados[n] : undefined };
 }
 
+/** Número de frases extra del grupo disponibles en el guion. */
+export const TOTAL_SUELTAS = FRASES.filter((f) => f.on === 'suelta').length;
+/** Bola objetivo para haber dicho ya todas las frases extra antes de que alguien cante bingo. */
+const META_BOLA_SUELTAS = 26;
+
+export interface EstadoSueltas {
+  /** Bolas extraídas hasta ahora (1..TOTAL_BALLS). */
+  bola: number;
+  /** Bola en la que se dijo la última frase extra (0 si aún no se ha dicho ninguna). */
+  ultimaSuelta: number;
+  /** Cuántas frases extra se han dicho ya en esta partida. */
+  dichas: number;
+  /** Total de frases extra disponibles (por defecto, `TOTAL_SUELTAS`). */
+  total?: number;
+  /** Mínimo de números que le faltan a algún cartón para cantar bingo (si se conoce). */
+  minFaltanBingo?: number | null;
+}
+
+/**
+ * Decide si toca decir una frase extra al cerrar el turno de esta bola.
+ * Reparte las 12 frases en la primera mitad de la partida (cada 2 bolas desde la 2ª) y acelera
+ * automáticamente si se saltan turnos o algún cartón se acerca al bingo, para que salgan todas.
+ */
+export function debeDecirSuelta(e: EstadoSueltas): boolean {
+  const total = e.total ?? TOTAL_SUELTAS;
+  const restantes = total - e.dichas;
+  if (restantes <= 0 || e.bola < 2) return false;
+  if (e.minFaltanBingo != null && e.minFaltanBingo <= 2) return true;
+  const margenMeta = Math.max(0, META_BOLA_SUELTAS - e.bola);
+  const margenBingo = e.minFaltanBingo != null && e.minFaltanBingo <= 4
+    ? Math.max(0, (e.minFaltanBingo - 1) * 2)
+    : Infinity;
+  const margen = Math.min(margenMeta, margenBingo);
+  if (margen < restantes) return true;
+  const paso = Math.max(1, Math.min(2, Math.floor(margen / restantes)));
+  return e.bola - e.ultimaSuelta >= paso;
+}
+
+/**
+ * Pausa (ms) entre terminar de cantar la bola (o revelar el contenido) y lanzar una frase extra:
+ * ligeramente menor que el tiempo habitual entre bolas para evitar un silencio largo antes del chiste.
+ */
+export function esperaSueltaMs(secs: number): number {
+  const base = Math.max(1000, Math.round(secs * 1000));
+  return Math.max(1000, Math.min(3500, Math.round(base * 0.6)));
+}
+
 // ---------- bocas ----------
 
 /**
