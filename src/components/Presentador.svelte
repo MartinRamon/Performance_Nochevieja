@@ -381,7 +381,7 @@
     </g>
   </svg>
   {#if dice}
-    {#key dice}<div class="bocadillo" class:izq={p.x > 0.6}>{dice}</div>{/key}
+    {#key dice}<div class="bocadillo" class:izq={p.x > 0.6} class:largo={dice.length > 140}>{dice}</div>{/key}
   {/if}
 </div>
 
@@ -394,6 +394,15 @@
     color: #2a1238; background: #fff8ec; padding: .55em .8em; border-radius: .7em .7em .7em .15em;
     box-shadow: 4px 5px 0 rgba(20, 5, 30, .45); transform: rotate(-2deg); transform-origin: 0 100%;
     animation: entra .25s steps(3) both;
+  }
+  /* Discursos largos (p. ej., presentación de ~30 s): más ancho y tipografía cómoda para no salirse por arriba */
+  .bocadillo.largo {
+    max-width: min(calc(var(--w) * 2.9), 64vw, var(--globo, 100vw));
+    font-size: clamp(15px, calc(var(--w) * .076), 20px);
+    line-height: 1.28;
+    max-height: 46vh;
+    overflow-y: auto;
+    transform: rotate(-1deg);
   }
   /* Si se ha desplazado hacia el centro, el bocadillo sale por su izquierda para no salirse de la pantalla */
   .bocadillo.izq { left: auto; right: 62%; border-radius: .7em .7em .15em .7em; transform-origin: 100% 100%; }

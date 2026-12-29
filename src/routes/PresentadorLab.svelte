@@ -7,7 +7,7 @@
   import Personaje, { type Reaccion } from '../components/Personaje.svelte';
   import Ball from '../components/Ball.svelte';
   import { TOTAL_BALLS } from '../lib/cards';
-  import { APODOS, varsBola } from '../lib/presentador';
+  import { APODOS, FRASES, varsBola } from '../lib/presentador';
   import { ACCIONES, Actor, type Accion, type Punto } from '../lib/actuacion';
   import { Escena } from '../lib/presentadorEscena';
   import { bocaDeAudio, vocesEs } from '../lib/voz';
@@ -107,7 +107,16 @@
     const p = punto(amigoEls[i]);
     if (p) actor.notarToque(p);
   }
-  function entrar() { ubicar(); escena.callar(); actor.entrar(); luego(900, () => escena.frase('inicio')); }
+  function entrar(id?: string) {
+    ubicar();
+    escena.callar();
+    actor.entrar();
+    luego(900, () => {
+      const f = id ? FRASES.find((x) => x.id === id) : null;
+      if (f) escena.decir(f.t, f.gesto ?? 'celebra');
+      else escena.frase('inicio');
+    });
+  }
   function hacer(a: Accion) {
     if (!Number.isFinite(ACCIONES[a].dur) && actor.haciendo(a)) actor.parar(a);
     else actor.hacer(a);
@@ -281,7 +290,8 @@
         <button class="small" class:secondary={!simulando} onclick={simular}>{simulando ? '■ Parar partida simulada' : '▶ Partida simulada'}</button>
       </div>
       <div class="row wrap">
-        <button class="secondary small" onclick={entrar}>Entrada</button>
+        <button class="secondary small" onclick={() => entrar('ini1')}>Inicio 1 (~30 s)</button>
+        <button class="secondary small" onclick={() => entrar('ini2')}>Inicio 2 (~30 s)</button>
         <button class="secondary small" onclick={cantarBola}>Cuenta atrás y bola</button>
         <button class="secondary small" onclick={video}>Vídeo (se aparta) y revelado</button>
         <button class="secondary small" onclick={() => canta('canto')}>Alguien canta</button>
