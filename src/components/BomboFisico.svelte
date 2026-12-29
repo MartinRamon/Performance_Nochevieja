@@ -4,7 +4,7 @@
   // elegida y retorno magnético suave al triángulo tras cada extracción.
   import { onDestroy, onMount } from 'svelte';
   import {
-    BLANCA_INICIO, BOLA_R, BomboFisico, MESA_X, MESA_Y, TRONERAS, TUBO, type Modo,
+    BLANCA_INICIO, BOLA_R, BomboFisico, MESA_X, MESA_Y, TRONERAS, type Modo,
   } from '../lib/bomboFisico';
 
   let {
@@ -162,14 +162,13 @@
       }
     }
 
-    // 6 troneras (la superior derecha es la tronera de salida, más destacada)
-    TRONERAS.forEach((p, i) => {
-      const esSalida = i === 2;
-      x.fillStyle = esSalida ? '#f7c948' : '#b8860b';
-      x.beginPath(); x.arc(p.x, p.y, esSalida ? 23 : 20, 0, Math.PI * 2); x.fill();
+    // 6 troneras con aro de latón uniforme (la elegida se ilumina en cada turno)
+    for (const p of TRONERAS) {
+      x.fillStyle = '#c9961e';
+      x.beginPath(); x.arc(p.x, p.y, 21, 0, Math.PI * 2); x.fill();
       x.fillStyle = '#06040a';
-      x.beginPath(); x.arc(p.x, p.y, esSalida ? 17.5 : 15, 0, Math.PI * 2); x.fill();
-    });
+      x.beginPath(); x.arc(p.x, p.y, 16, 0, Math.PI * 2); x.fill();
+    }
 
     return { clave: `${w}x${h}`, img: c };
   }
@@ -198,14 +197,17 @@
     x.setTransform(s, 0, 0, s, (ANCHO / 2) * s, (ALTO / 2) * s);
     const taco = fisica?.estadoTaco();
 
-    // Anillo dorado brillante en la tronera de salida mientras viaja la bola elegida
-    if (fisica?.extrayendo != null) {
-      const p = TRONERAS[2];
-      const halo = x.createRadialGradient(p.x, p.y, 12, p.x, p.y, 44);
-      halo.addColorStop(0, 'rgba(255, 229, 153, .7)');
+    // Anillo dorado brillante en la tronera elegida para este turno
+    if (taco && taco.troneraActiva != null) {
+      const p = TRONERAS[taco.troneraActiva];
+      const halo = x.createRadialGradient(p.x, p.y, 12, p.x, p.y, 46);
+      halo.addColorStop(0, 'rgba(255, 229, 153, .78)');
       halo.addColorStop(1, 'rgba(247, 201, 72, 0)');
       x.fillStyle = halo;
-      x.beginPath(); x.arc(p.x, p.y, 44, 0, Math.PI * 2); x.fill();
+      x.beginPath(); x.arc(p.x, p.y, 46, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = 'rgba(255, 232, 160, .9)';
+      x.lineWidth = 2.6;
+      x.beginPath(); x.arc(p.x, p.y, 21, 0, Math.PI * 2); x.stroke();
     }
 
     // Pulso magnético sutil al recolocarse el triángulo en rewind
@@ -342,9 +344,8 @@
     }
     if (n === extrayendo || !fisica) return;
     extrayendo = n;
-    fisica.extraer(n, (m) => {
-      const fin = TUBO[TUBO.length - 1];
-      onSale?.(m, { dx: fin.x * escala, dy: fin.y * escala });
+    fisica.extraer(n, (m, salida) => {
+      onSale?.(m, { dx: salida.x * escala, dy: salida.y * escala });
     });
   });
 </script>

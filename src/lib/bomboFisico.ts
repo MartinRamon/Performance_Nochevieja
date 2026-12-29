@@ -26,10 +26,20 @@ export const TRONERAS: readonly { x: number; y: number }[] = [
   { x: MESA_X - 7, y: MESA_Y - 7 },
 ];
 
-/** Recorrido de salida desde la tronera superior derecha hacia fuera de la mesa. */
-export const TUBO: { x: number; y: number }[] = [
-  { x: MESA_X - 10, y: -MESA_Y + 10 },
+/** Punto exterior desde el que emerge la bola al salir por cada una de las 6 troneras. */
+export const SALIDAS_TRONERA: readonly { x: number; y: number }[] = [
+  { x: -MESA_X - 6, y: -MESA_Y - 6 },
+  { x: 0, y: -MESA_Y - 12 },
   { x: MESA_X + 6, y: -MESA_Y - 6 },
+  { x: -MESA_X - 6, y: MESA_Y + 6 },
+  { x: 0, y: MESA_Y + 12 },
+  { x: MESA_X + 6, y: MESA_Y + 6 },
+];
+
+/** Recorrido de referencia de una salida (compatibilidad con tests). */
+export const TUBO: { x: number; y: number }[] = [
+  TRONERAS[2],
+  SALIDAS_TRONERA[2],
 ];
 
 /** Posición inicial de la bola blanca en la línea de saque. */
@@ -52,6 +62,8 @@ export interface TacoVista {
   rebobinado: number;
   /** Estela reciente de la bola elegida camino de la tronera. */
   estela: readonly { x: number; y: number }[];
+  /** Índice (0..5) de la tronera objetivo de la extracción en curso, o null. */
+  troneraActiva: number | null;
 }
 
 const PARED = 0x0002, BOLA = 0x0004;
@@ -66,8 +78,10 @@ interface Extraccion {
   fase: 'saque' | 'captura' | 'tronera';
   desde?: { x: number; y: number };
   tTronera?: number;
+  troneraIdx: number;
   tronera: { x: number; y: number };
-  onSale?: (n: number) => void;
+  salida: { x: number; y: number };
+  onSale?: (n: number, salida: { x: number; y: number }) => void;
 }
 
 interface Rebobinado {
@@ -89,6 +103,7 @@ export class BomboFisico {
   private ext: Extraccion | null = null;
   private rew: Rebobinado | null = null;
   private estela: { x: number; y: number }[] = [];
+  private ultimaTronera = -1;
   private rng: () => number;
 
   constructor(numeros: Iterable<number>, o: { rng?: () => number } = {}) {
@@ -213,16 +228,27 @@ export class BomboFisico {
   get extrayendo() { return this.ext?.n ?? null; }
   get rebobinando() { return !!this.rew; }
 
-  /** Rompe el triángulo con la bola blanca y dirige la bola `n` a la tronera de salida. */
-  extraer(n: number, onSale?: (n: number) => void) {
+  /** Rompe el triángulo con la bola blanca y dirige la bola `n` a una tronera distinta en cada turno. */
+  extraer(n: number, onSale?: (n: number, salida: { x: number; y: number }) => void) {
     const b = this.bolas.get(n);
-    if (!b) { onSale?.(n); return; }
+    const opciones = TRONERAS.map((_, i) => i).filter((i) => i !== this.ultimaTronera);
+    const ti = opciones[Math.floor(this.rng() * opciones.length) % opciones.length];
+    this.ultimaTronera = ti;
+    if (!b) { onSale?.(n, SALIDAS_TRONERA[ti]); return; }
     if (this.ext && this.ext.n !== n) this.terminar();
     this.formarTriangulo();
     const ang = (this.rng() - 0.5) * 0.07;
     const vel = 27;
     Body.setVelocity(this.blanca, { x: Math.cos(ang) * vel, y: Math.sin(ang) * vel });
-    this.ext = { n, t0: this.t, fase: 'saque', tronera: TUBO[0], onSale };
+    this.ext = {
+      n,
+      t0: this.t,
+      fase: 'saque',
+      troneraIdx: ti,
+      tronera: TRONERAS[ti],
+      salida: SALIDAS_TRONERA[ti],
+      onSale,
+    };
   }
 
   /** Cancela la extracción en curso sin disparar `onSale` y devuelve el triángulo al instante. */
@@ -244,7 +270,7 @@ export class BomboFisico {
     const b = this.bolas.get(e.n);
     if (b) { Composite.remove(this.engine.world, b); this.bolas.delete(e.n); }
     this.iniciarRebobinado();
-    e.onSale?.(e.n);
+    e.onSale?.(e.n, e.salida);
   }
 
   /** Avanza la simulación `ms` milisegundos en pasos fijos. */
@@ -323,9 +349,10 @@ export class BomboFisico {
             const td = Math.max(1, Math.hypot(tx, ty));
             Body.setVelocity(bola, { x: (tx / td) * 10, y: (ty / td) * 10 });
           } else {
-            // El resto se dispersa abriendo hueco hacia abajo e izquierda para dejar ver la elegida.
+            // El resto se dispersa abriendo pasillo hacia el lado contrario de la tronera elegida.
             const impulso = 7 + this.rng() * 10;
-            const a = Math.atan2(ry + 28 + (this.rng() - 0.5) * 60, rx + 20);
+            const desvioY = e.tronera.y < 0 ? 28 : -28;
+            const a = Math.atan2(ry + desvioY + (this.rng() - 0.5) * 60, rx + 20);
             Body.setVelocity(bola, { x: Math.cos(a) * impulso, y: Math.sin(a) * impulso });
           }
         }
@@ -355,7 +382,7 @@ export class BomboFisico {
     }
 
     const u = Math.min(1, (this.t - e.tTronera!) / TRONERA_MS);
-    const p = puntoTubo(easeInOut(u), e.desde!);
+    const p = puntoRuta(easeInOut(u), [e.desde!, e.tronera, e.salida]);
     Body.setPosition(b, p);
     Body.setAngle(b, b.angle + 0.3);
     if (u >= 1) this.terminar();
@@ -389,6 +416,7 @@ export class BomboFisico {
       impacto,
       rebobinado,
       estela: this.estela,
+      troneraActiva: this.ext?.troneraIdx ?? null,
     };
   }
 
@@ -405,9 +433,8 @@ export class BomboFisico {
 const easeInOut = (u: number) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2);
 const easeInOutCubic = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 
-/** Punto a lo largo de la salida desde `desde` hacia la tronera objetivo (u de 0 a 1). */
-export function puntoTubo(u: number, desde: { x: number; y: number } = TUBO[0]) {
-  const pts = [desde, ...TUBO];
+/** Interpola a lo largo de una polilínea de puntos (u de 0 a 1). */
+function puntoRuta(u: number, pts: readonly { x: number; y: number }[]) {
   const lens: number[] = [];
   let total = 0;
   for (let i = 1; i < pts.length; i++) {
@@ -424,4 +451,9 @@ export function puntoTubo(u: number, desde: { x: number; y: number } = TUBO[0]) 
     s -= lens[i];
   }
   return { ...pts[pts.length - 1] };
+}
+
+/** Punto a lo largo de la salida de referencia (u de 0 a 1). */
+export function puntoTubo(u: number, desde: { x: number; y: number } = TUBO[0]) {
+  return puntoRuta(u, [desde, ...TUBO]);
 }
