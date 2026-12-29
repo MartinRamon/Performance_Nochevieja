@@ -96,6 +96,7 @@
   function falsa() { actor.falsa(); escena.frase('falsa', {}, { prioridad: 2 }); }
   function aUna() { ubicar(); actor.aUna(); escena.frase('aUna', { k: 3 }); }
   function sequia() { actor.sequia(); escena.frase('sequia'); }
+  function suelta() { ubicar(); escena.frase('suelta'); }
   function toque() {
     ubicar();
     const i = amigo();
@@ -283,6 +284,7 @@
         <button class="secondary small" onclick={falsa}>Falsa alarma</button>
         <button class="secondary small" onclick={aUna}>Tres a una</button>
         <button class="secondary small" onclick={sequia}>Veinte bolas sin línea</button>
+        <button class="secondary small" onclick={suelta}>Frase suelta</button>
         <button class="secondary small" onclick={toque}>Toque desde un móvil</button>
       </div>
       <div class="row"><input bind:value={texto} aria-label="Texto" /><button onclick={decirTexto}>Decir</button></div>

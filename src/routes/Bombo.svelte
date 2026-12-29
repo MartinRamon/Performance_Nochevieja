@@ -76,6 +76,7 @@
   let cantoAbierto: number | null = null;
   let ultimoAUna = -Infinity;
   let sequiaDicha = false;
+  let ultimaSuelta = 0;
   // Bombo físico: mientras la bola sube por el tubo todavía no ha «salido» (ni la TV ni los móviles la muestran).
   let saliendo = $state(false);
   let boca = $state({ dx: 0, dy: -200 });
@@ -533,7 +534,18 @@
   }
   function scheduleNext(secs: number) {
     if (g!.index >= g!.order.length) startTimer(secs * 1000, () => (phase = 'finished'));
-    else if (settings.autoAdvance) startTimer(secs * 1000, () => esperarVoz(nextBall, 3000));
+    else if (settings.autoAdvance) {
+      startTimer(secs * 1000, () => esperarVoz(() => {
+        // Cada 4 bolas, el presentador suelta una frase aleatoria del grupo entre turnos sin pisar nada.
+        if (conPresentador && g && g.index >= 3 && g.index - ultimaSuelta >= 4 && !paused && !verifyOpen) {
+          ultimaSuelta = g.index;
+          presentar('suelta', {}, 1);
+          esperarVoz(nextBall, 7000);
+          return;
+        }
+        nextBall();
+      }, 3000));
+    }
   }
   function captureBallAnchor(selector: string): BallAnchor | null {
     if (!stageEl) return null;
