@@ -3,6 +3,7 @@
 // Si se configura ElevenLabs, la clave queda solo en el localStorage del equipo de la TV.
 import { AJUSTE_FOTO, type AjusteFoto, type Traje, type Variante } from '../components/Presentador.svelte';
 import { ELEVEN_SPEED_DEFAULT, isElevenReady, type ElevenConfig, type ElevenModel } from './elevenlabs';
+import { esFotoConAlfa } from './fotoPresentador';
 
 export type ProveedorVoz = 'navegador' | 'elevenlabs';
 
@@ -53,11 +54,15 @@ export function cargarConfig(): ConfigPresentador {
   try {
     const c = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (!c || typeof c !== 'object') return { ...CONFIG_INICIAL };
+    const foto = typeof c.foto === 'string' && c.foto.startsWith('data:image/') ? c.foto : null;
+    const recorte = c.ajuste?.recorte === 'silueta' || c.ajuste?.recorte === 'ovalo'
+      ? c.ajuste.recorte
+      : (esFotoConAlfa(foto) ? 'silueta' : 'ovalo');
     return {
-      variante: c.variante === 'foto' && typeof c.foto === 'string' ? 'foto' : 'cartulina',
+      variante: c.variante === 'foto' && !!foto ? 'foto' : 'cartulina',
       traje: c.traje === 'esmoquin' ? 'esmoquin' : 'lentejuelas',
-      foto: typeof c.foto === 'string' && c.foto.startsWith('data:image/') ? c.foto : null,
-      ajuste: { ...AJUSTE_FOTO, ...(c.ajuste ?? {}) },
+      foto,
+      ajuste: { ...AJUSTE_FOTO, ...(c.ajuste ?? {}), recorte },
       voz: typeof c.voz === 'string' ? c.voz : null,
       mudo: !!c.mudo,
       proveedor: c.proveedor === 'elevenlabs' ? 'elevenlabs' : 'navegador',

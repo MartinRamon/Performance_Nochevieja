@@ -1,9 +1,11 @@
 <script lang="ts" module>
+  import type { RecorteFoto } from '../lib/fotoPresentador';
   let seq = 0;
   export type Variante = 'cartulina' | 'foto';
   export type Traje = 'lentejuelas' | 'esmoquin';
-  export interface AjusteFoto { mandibula: number; zoom: number; ox: number; oy: number }
-  export const AJUSTE_FOTO: AjusteFoto = { mandibula: 0.68, zoom: 1, ox: 0, oy: 0 };
+  export type { RecorteFoto };
+  export interface AjusteFoto { mandibula: number; zoom: number; ox: number; oy: number; recorte?: RecorteFoto }
+  export const AJUSTE_FOTO: AjusteFoto = { mandibula: 0.68, zoom: 1, ox: 0, oy: 0, recorte: 'silueta' };
 </script>
 
 <script lang="ts">
@@ -16,15 +18,20 @@
   // Dos cabezas: dibujada o con foto (la foto se parte por la mandíbula, que baja al hablar).
   import { onDestroy, onMount } from 'svelte';
   import { Actor, BASE, type Mano, type Postura } from '../lib/actuacion';
+  import { esFotoConAlfa } from '../lib/fotoPresentador';
 
   let {
     actor = undefined, variante = 'cartulina', traje = 'lentejuelas', foto = null, ajuste = AJUSTE_FOTO,
-    dice = null, size = 260,
+    dice = null, size = 260, guiaMandibula = false, abrirMandibula = false,
   }: {
     actor?: Actor; variante?: Variante; traje?: Traje; foto?: string | null; ajuste?: AjusteFoto;
     dice?: string | null;
     /** Ancho en px (alto ≈ 1,78 veces). */
     size?: number;
+    /** Muestra una línea discontinua sobre la línea de corte de la mandíbula (solo en el banco de pruebas). */
+    guiaMandibula?: boolean;
+    /** Abre temporalmente la mandíbula para ver el corte en directo mientras se ajusta el deslizador. */
+    abrirMandibula?: boolean;
   } = $props();
 
   const uid = `pr${++seq}`;
@@ -65,9 +72,16 @@
   const hombroD = $derived(100 + 40 * ancho + desp * 0.5);
   const respira = $derived(1 + 0.022 * (p.respira - 0.5));
   const fx = $derived(qc * 26); // los rasgos se corren hacia donde mira
-  const abre = { X: 0, M: 0, E: 5, O: 8, A: 13 } as const;
-  const jaw = $derived(abre[p.boca]);
-  const jawY = $derived(18 + ajuste.mandibula * 148);
+  const abre = { X: 0, M: 0, E: 6, O: 10, A: 15 } as const;
+  const jaw = $derived(Math.max(abre[p.boca], abrirMandibula ? 10 : 0));
+  const esSilueta = $derived((ajuste.recorte ?? (esFotoConAlfa(foto) ? 'silueta' : 'ovalo')) === 'silueta');
+  const box = $derived(esSilueta
+    ? { x: 14, y: -8, w: 172, h: 184, cx: 100, cy: 84 }
+    : { x: 32, y: 18, w: 136, h: 152, cx: 100, cy: 94 });
+  const jawY = $derived(esSilueta ? box.y + ajuste.mandibula * box.h : 18 + ajuste.mandibula * 148);
+  const imgTransform = $derived(
+    `translate(${box.cx} ${box.cy}) scale(${ajuste.zoom}) translate(${-box.cx} ${-box.cy}) translate(${ajuste.ox} ${ajuste.oy})`,
+  );
   const pasoI = $derived(Math.min(0, p.paso) * 7);
   const pasoD = $derived(-Math.max(0, p.paso) * 7);
   // Cejas: inclinación según la emoción (grados; positivo = extremo interior abajo)
@@ -128,14 +142,31 @@
         <feColorMatrix in="d" type="matrix" values="0 0 0 0 0.1  0 0 0 0 0.03  0 0 0 0 0.08  0 0 0 0.35 0" result="s" />
         <feMerge><feMergeNode in="s" /><feMergeNode in="SourceGraphic" /></feMerge>
       </filter>
+      <!-- Recorte fotográfico en cartulina: borde de papel y sombra siguiendo la silueta real sin deformar los rasgos -->
+      <filter id="{uid}-recorte" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+        <feMorphology in="SourceAlpha" operator="dilate" radius="2.2" result="bordeAlfa" />
+        <feFlood flood-color="#f6efe2" result="papel" />
+        <feComposite in="papel" in2="bordeAlfa" operator="in" result="borde" />
+        <feOffset in="bordeAlfa" dx="1.8" dy="2.8" result="sombraDesp" />
+        <feFlood flood-color="#0d0514" flood-opacity="0.45" result="sombraColor" />
+        <feComposite in="sombraColor" in2="sombraDesp" operator="in" result="sombra" />
+        <feMerge><feMergeNode in="sombra" /><feMergeNode in="borde" /><feMergeNode in="SourceGraphic" /></feMerge>
+      </filter>
+      <!-- Interior oscuro de la boca adaptado al ancho de la cara en la línea de corte (remetido 1,5 px para no asomar por el borde) -->
+      <filter id="{uid}-boca" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+        <feMorphology in="SourceAlpha" operator="erode" radius="1.5 0" result="dentro" />
+        <feFlood flood-color="#2a0816" result="oscuro" />
+        <feComposite in="oscuro" in2="dentro" operator="in" />
+      </filter>
       <pattern id="{uid}-lente" width="10" height="10" patternUnits="userSpaceOnUse">
         <rect width="10" height="10" fill="#d8a01c" />
         <circle cx="2.5" cy="2.5" r="2" fill="#f4cb4d" /><circle cx="7.5" cy="7.5" r="2" fill="#efbd36" />
       </pattern>
       <clipPath id="{uid}-ojo"><ellipse rx="16" ry="18" /></clipPath>
       <clipPath id="{uid}-cara"><ellipse cx="100" cy="94" rx="68" ry="74" /></clipPath>
-      <clipPath id="{uid}-arriba"><rect x="0" y="-30" width="200" height={jawY + 30} /></clipPath>
-      <clipPath id="{uid}-abajo"><rect x="0" y={jawY} width="200" height="200" /></clipPath>
+      <clipPath id="{uid}-arriba"><rect x="-60" y="-80" width="320" height={jawY + 80.5} /></clipPath>
+      <clipPath id="{uid}-abajo"><rect x="-60" y={jawY} width="320" height="320" /></clipPath>
+      <clipPath id="{uid}-tira"><rect x="-60" y={jawY - 1} width="320" height="4" /></clipPath>
     </defs>
 
     <!-- Sombra en el suelo: no sube con el salto, se encoge -->
@@ -169,25 +200,59 @@
       <!-- Cabeza enorme apoyada en el cuerpo (pivota abajo) -->
       <g transform="translate({qb * 6} {p.cabNod}) rotate({p.cabInclina} 100 166)">
         {#if variante === 'foto' && foto}
-          <g filter="url(#{uid}-papel)">
-            <ellipse cx="100" cy="94" rx="72" ry="78" fill={C.piel} />
-            <!-- Hueco de la boca, que se ve al bajar la mandíbula -->
-            <ellipse cx="100" cy={jawY + 2} rx="28" ry={3 + jaw * 0.9} fill="#3a0c1e" />
-            <g clip-path="url(#{uid}-cara)">
+          {#if esSilueta}
+            <g filter="url(#{uid}-recorte)" transform="translate({qc * 4} 0)">
+              {#if jaw > 0}
+                <g transform="translate(0 {jawY - 1}) scale(1 {(jaw + 3) / 4}) translate(0 {-(jawY - 1)})">
+                  <g filter="url(#{uid}-boca)">
+                    <g clip-path="url(#{uid}-tira)">
+                      <image href={foto} x={box.x} y={box.y} width={box.w} height={box.h} preserveAspectRatio="xMidYMid meet"
+                        transform={imgTransform} />
+                    </g>
+                  </g>
+                </g>
+              {/if}
               <g clip-path="url(#{uid}-arriba)">
-                <image href={foto} x="32" y="18" width="136" height="152" preserveAspectRatio="xMidYMid slice"
-                  transform="translate(100 94) scale({ajuste.zoom}) translate(-100 -94) translate({ajuste.ox} {ajuste.oy})" />
+                <image href={foto} x={box.x} y={box.y} width={box.w} height={box.h} preserveAspectRatio="xMidYMid meet"
+                  transform={imgTransform} />
               </g>
-            </g>
-            <g transform="translate(0 {jaw})">
-              <g clip-path="url(#{uid}-cara)">
+              <g transform="translate(0 {jaw})">
                 <g clip-path="url(#{uid}-abajo)">
-                  <image href={foto} x="32" y="18" width="136" height="152" preserveAspectRatio="xMidYMid slice"
-                    transform="translate(100 94) scale({ajuste.zoom}) translate(-100 -94) translate({ajuste.ox} {ajuste.oy})" />
+                  <image href={foto} x={box.x} y={box.y} width={box.w} height={box.h} preserveAspectRatio="xMidYMid meet"
+                    transform={imgTransform} />
                 </g>
               </g>
             </g>
-          </g>
+          {:else}
+            <g filter="url(#{uid}-papel)">
+              <ellipse cx="100" cy="94" rx="72" ry="78" fill={C.piel} />
+              {#if jaw > 0}
+                <ellipse cx="100" cy={jawY + jaw * 0.45} rx="32" ry={3 + jaw * 0.75} fill="#2a0816" />
+              {/if}
+              <g clip-path="url(#{uid}-cara)">
+                <g clip-path="url(#{uid}-arriba)">
+                  <image href={foto} x="32" y="18" width="136" height="152" preserveAspectRatio="xMidYMid slice"
+                    transform={imgTransform} />
+                </g>
+              </g>
+              <g transform="translate(0 {jaw})">
+                <g clip-path="url(#{uid}-cara)">
+                  <g clip-path="url(#{uid}-abajo)">
+                    <image href={foto} x="32" y="18" width="136" height="152" preserveAspectRatio="xMidYMid slice"
+                      transform={imgTransform} />
+                  </g>
+                </g>
+              </g>
+            </g>
+          {/if}
+          {#if guiaMandibula}
+            <g pointer-events="none">
+              <line x1="22" y1={jawY} x2="178" y2={jawY} stroke="#0a0414" stroke-width="4" stroke-dasharray="6 5" opacity=".7" />
+              <line x1="22" y1={jawY} x2="178" y2={jawY} stroke="#f7c948" stroke-width="2" stroke-dasharray="6 5" />
+              <polygon points="14,{jawY - 5} 23,{jawY} 14,{jawY + 5}" fill="#f7c948" stroke="#0a0414" stroke-width="1" />
+              <polygon points="186,{jawY - 5} 177,{jawY} 186,{jawY + 5}" fill="#f7c948" stroke="#0a0414" stroke-width="1" />
+            </g>
+          {/if}
         {:else}
           <!-- base: orejas, rostro ovalado y melena rizada con volumen arriba y lados cortos -->
           <g filter="url(#{uid}-papel)">
