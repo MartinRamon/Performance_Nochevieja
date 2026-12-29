@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analizarTransparencia, esFotoConAlfa } from '../src/lib/fotoPresentador';
+import { analizarTransparencia, esFotoConAlfa, geometriaMandibula } from '../src/lib/fotoPresentador';
 
 function crearRgba(w: number, h: number, fill: (x: number, y: number) => number): Uint8ClampedArray {
   const buf = new Uint8ClampedArray(w * h * 4);
@@ -52,5 +52,22 @@ describe('fotoPresentador', () => {
     expect(esFotoConAlfa('data:image/svg+xml;utf8,<svg/>')).toBe(true);
     expect(esFotoConAlfa('data:image/jpeg;base64,abc')).toBe(false);
     expect(esFotoConAlfa(null)).toBe(false);
+  });
+
+  it('calcula el corte de mandíbula estrechado a la boca y deja los laterales fijos', () => {
+    const box = { x: 14, w: 172, cx: 100 };
+    const estrecha = geometriaMandibula(box, 120, 0.3, 4);
+    expect(estrecha.completo).toBe(false);
+    expect(estrecha.cx).toBe(104);
+    expect(estrecha.der - estrecha.izq).toBeCloseTo(172 * 0.3, 4);
+    expect(estrecha.pathFija).toContain('V 320');
+    expect(estrecha.pathFija).toContain(`H ${estrecha.izq}`);
+    expect(estrecha.pathFija).toContain(`H ${estrecha.der}`);
+
+    const completa = geometriaMandibula(box, 120, 1, 0);
+    expect(completa.completo).toBe(true);
+    expect(completa.izq).toBe(-60);
+    expect(completa.der).toBe(260);
+    expect(completa.pathFija).not.toContain('V 320');
   });
 });

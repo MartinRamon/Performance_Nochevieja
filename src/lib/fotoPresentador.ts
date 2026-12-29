@@ -73,6 +73,43 @@ export function esFotoConAlfa(dataUrl: string | null | undefined): boolean {
   return typeof dataUrl === 'string' && /^data:image\/(png|webp|svg\+xml)[;,]/i.test(dataUrl);
 }
 
+export interface GeometriaMandibula {
+  izq: number;
+  der: number;
+  cx: number;
+  completo: boolean;
+  guiaIzq: number;
+  guiaDer: number;
+  /** Path SVG para la parte fija de la cabeza (todo salvo la franja móvil por debajo de `jawY`). */
+  pathFija: string;
+}
+
+/**
+ * Calcula los límites horizontales del corte de mandíbula para poder estrecharlo solo a la boca
+ * (dejando fijas mejillas, orejas y pelo lateral) o abrirlo a todo el ancho (`anchoBoca = 1`).
+ */
+export function geometriaMandibula(
+  box: { x: number; w: number; cx: number },
+  jawY: number,
+  anchoBoca = 0.48,
+  bocaX = 0,
+): GeometriaMandibula {
+  const ancho = Math.max(0.16, Math.min(1, Number.isFinite(anchoBoca) ? anchoBoca : 0.48));
+  const dx = Math.max(-45, Math.min(45, Number.isFinite(bocaX) ? bocaX : 0));
+  const completo = ancho >= 0.99;
+  const cx = box.cx + dx;
+  const half = (box.w * ancho) / 2;
+  const guiaIzq = Math.max(box.x, cx - half);
+  const guiaDer = Math.min(box.x + box.w, cx + half);
+  const izq = completo ? -60 : guiaIzq;
+  const der = completo ? 260 : guiaDer;
+  const y = jawY + 0.5;
+  const pathFija = completo
+    ? `M -60 -80 H 260 V ${y} H -60 Z`
+    : `M -60 -80 H 260 V 320 H ${der} V ${y} H ${izq} V 320 H -60 Z`;
+  return { izq, der, cx, completo, guiaIzq, guiaDer, pathFija };
+}
+
 /**
  * Redimensiona y prepara una imagen subida por el usuario para `localStorage`:
  * - Si trae fondo transparente, recorta los márgenes vacíos y la guarda en WebP/PNG con alfa (`silueta`).

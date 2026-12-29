@@ -4,8 +4,24 @@
   export type Variante = 'cartulina' | 'foto';
   export type Traje = 'lentejuelas' | 'esmoquin';
   export type { RecorteFoto };
-  export interface AjusteFoto { mandibula: number; zoom: number; ox: number; oy: number; recorte?: RecorteFoto }
-  export const AJUSTE_FOTO: AjusteFoto = { mandibula: 0.68, zoom: 1, ox: 0, oy: 0, recorte: 'silueta' };
+  export interface AjusteFoto {
+    mandibula: number;
+    anchoBoca?: number;
+    bocaX?: number;
+    zoom: number;
+    ox: number;
+    oy: number;
+    recorte?: RecorteFoto;
+  }
+  export const AJUSTE_FOTO: AjusteFoto = {
+    mandibula: 0.68,
+    anchoBoca: 0.48,
+    bocaX: 0,
+    zoom: 1,
+    ox: 0,
+    oy: 0,
+    recorte: 'silueta',
+  };
 </script>
 
 <script lang="ts">
@@ -18,7 +34,7 @@
   // Dos cabezas: dibujada o con foto (la foto se parte por la mandíbula, que baja al hablar).
   import { onDestroy, onMount } from 'svelte';
   import { Actor, BASE, type Mano, type Postura } from '../lib/actuacion';
-  import { esFotoConAlfa } from '../lib/fotoPresentador';
+  import { esFotoConAlfa, geometriaMandibula } from '../lib/fotoPresentador';
 
   let {
     actor = undefined, variante = 'cartulina', traje = 'lentejuelas', foto = null, ajuste = AJUSTE_FOTO,
@@ -79,6 +95,7 @@
     ? { x: 14, y: -8, w: 172, h: 184, cx: 100, cy: 84 }
     : { x: 32, y: 18, w: 136, h: 152, cx: 100, cy: 94 });
   const jawY = $derived(esSilueta ? box.y + ajuste.mandibula * box.h : 18 + ajuste.mandibula * 148);
+  const bocaGeom = $derived(geometriaMandibula(box, jawY, ajuste.anchoBoca, ajuste.bocaX));
   const imgTransform = $derived(
     `translate(${box.cx} ${box.cy}) scale(${ajuste.zoom}) translate(${-box.cx} ${-box.cy}) translate(${ajuste.ox} ${ajuste.oy})`,
   );
@@ -164,8 +181,9 @@
       </pattern>
       <clipPath id="{uid}-ojo"><ellipse rx="16" ry="18" /></clipPath>
       <clipPath id="{uid}-cara"><ellipse cx="100" cy="94" rx="68" ry="74" /></clipPath>
-      <clipPath id="{uid}-arriba"><rect x="-60" y="-80" width="320" height={jawY + 80.5} /></clipPath>
-      <clipPath id="{uid}-abajo"><rect x="-60" y={jawY} width="320" height="320" /></clipPath>
+      <clipPath id="{uid}-arriba"><path d={bocaGeom.pathFija} /></clipPath>
+      <clipPath id="{uid}-abajo"><rect x={bocaGeom.izq - 0.5} y={jawY} width={bocaGeom.der - bocaGeom.izq + 1} height="320" /></clipPath>
+      <clipPath id="{uid}-boca-ancho"><rect x={bocaGeom.izq - 0.5} y="-80" width={bocaGeom.der - bocaGeom.izq + 1} height="400" /></clipPath>
       <clipPath id="{uid}-tira"><rect x="-60" y={jawY - 1} width="320" height="4" /></clipPath>
     </defs>
 
@@ -203,11 +221,13 @@
           {#if esSilueta}
             <g filter="url(#{uid}-recorte)" transform="translate({qc * 4} 0)">
               {#if jaw > 0}
-                <g transform="translate(0 {jawY - 1}) scale(1 {(jaw + 3) / 4}) translate(0 {-(jawY - 1)})">
-                  <g filter="url(#{uid}-boca)">
-                    <g clip-path="url(#{uid}-tira)">
-                      <image href={foto} x={box.x} y={box.y} width={box.w} height={box.h} preserveAspectRatio="xMidYMid meet"
-                        transform={imgTransform} />
+                <g clip-path="url(#{uid}-boca-ancho)">
+                  <g transform="translate(0 {jawY - 1}) scale(1 {(jaw + 3) / 4}) translate(0 {-(jawY - 1)})">
+                    <g filter="url(#{uid}-boca)">
+                      <g clip-path="url(#{uid}-tira)">
+                        <image href={foto} x={box.x} y={box.y} width={box.w} height={box.h} preserveAspectRatio="xMidYMid meet"
+                          transform={imgTransform} />
+                      </g>
                     </g>
                   </g>
                 </g>
@@ -227,7 +247,7 @@
             <g filter="url(#{uid}-papel)">
               <ellipse cx="100" cy="94" rx="72" ry="78" fill={C.piel} />
               {#if jaw > 0}
-                <ellipse cx="100" cy={jawY + jaw * 0.45} rx="32" ry={3 + jaw * 0.75} fill="#2a0816" />
+                <rect x={bocaGeom.guiaIzq} y={jawY - 1} width={Math.max(4, bocaGeom.guiaDer - bocaGeom.guiaIzq)} height={jaw + 3} rx="6" fill="#2a0816" />
               {/if}
               <g clip-path="url(#{uid}-cara)">
                 <g clip-path="url(#{uid}-arriba)">
@@ -247,10 +267,14 @@
           {/if}
           {#if guiaMandibula}
             <g pointer-events="none">
-              <line x1="22" y1={jawY} x2="178" y2={jawY} stroke="#0a0414" stroke-width="4" stroke-dasharray="6 5" opacity=".7" />
-              <line x1="22" y1={jawY} x2="178" y2={jawY} stroke="#f7c948" stroke-width="2" stroke-dasharray="6 5" />
-              <polygon points="14,{jawY - 5} 23,{jawY} 14,{jawY + 5}" fill="#f7c948" stroke="#0a0414" stroke-width="1" />
-              <polygon points="186,{jawY - 5} 177,{jawY} 186,{jawY + 5}" fill="#f7c948" stroke="#0a0414" stroke-width="1" />
+              <line x1={bocaGeom.guiaIzq} y1={jawY} x2={bocaGeom.guiaDer} y2={jawY} stroke="#0a0414" stroke-width="4" stroke-dasharray="6 4" opacity=".7" />
+              <line x1={bocaGeom.guiaIzq} y1={jawY} x2={bocaGeom.guiaDer} y2={jawY} stroke="#f7c948" stroke-width="2" stroke-dasharray="6 4" />
+              <line x1={bocaGeom.guiaIzq} y1={jawY - 4} x2={bocaGeom.guiaIzq} y2={jawY + 12} stroke="#0a0414" stroke-width="3.5" opacity=".7" />
+              <line x1={bocaGeom.guiaIzq} y1={jawY - 4} x2={bocaGeom.guiaIzq} y2={jawY + 12} stroke="#f7c948" stroke-width="1.8" />
+              <line x1={bocaGeom.guiaDer} y1={jawY - 4} x2={bocaGeom.guiaDer} y2={jawY + 12} stroke="#0a0414" stroke-width="3.5" opacity=".7" />
+              <line x1={bocaGeom.guiaDer} y1={jawY - 4} x2={bocaGeom.guiaDer} y2={jawY + 12} stroke="#f7c948" stroke-width="1.8" />
+              <polygon points="{bocaGeom.guiaIzq - 8},{jawY - 4.5} {bocaGeom.guiaIzq - 1},{jawY} {bocaGeom.guiaIzq - 8},{jawY + 4.5}" fill="#f7c948" stroke="#0a0414" stroke-width="1" />
+              <polygon points="{bocaGeom.guiaDer + 8},{jawY - 4.5} {bocaGeom.guiaDer + 1},{jawY} {bocaGeom.guiaDer + 8},{jawY + 4.5}" fill="#f7c948" stroke="#0a0414" stroke-width="1" />
             </g>
           {/if}
         {:else}

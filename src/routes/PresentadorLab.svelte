@@ -262,7 +262,7 @@
   }
 </script>
 
-<svelte:window onpointerup={() => (ajustandoMandibula = false)} onpointercancel={() => (ajustandoMandibula = false)} />
+<svelte:window onpointerup={() => (ajustandoMandibula = false)} onpointercancel={() => (ajustandoMandibula = false)} onblur={() => (ajustandoMandibula = false)} />
 
 <div class="lab">
   <section class="escenario" bind:this={escenarioEl}>
@@ -326,17 +326,22 @@
         <div class="sliders">
           <label>Línea de la mandíbula
             <input type="range" min="0.35" max="0.9" step="0.01" bind:value={cfg.ajuste.mandibula}
-              onpointerdown={() => (ajustandoMandibula = true)}
-              onpointerup={() => (ajustandoMandibula = false)}
-              onpointercancel={() => (ajustandoMandibula = false)}
-              onblur={() => (ajustandoMandibula = false)} />
+              onpointerdown={() => (ajustandoMandibula = true)} />
+          </label>
+          <label>Ancho de la boca
+            <input type="range" min="0.16" max="1" step="0.01" bind:value={cfg.ajuste.anchoBoca}
+              onpointerdown={() => (ajustandoMandibula = true)} />
+          </label>
+          <label>Centrar boca
+            <input type="range" min="-45" max="45" step="1" bind:value={cfg.ajuste.bocaX}
+              onpointerdown={() => (ajustandoMandibula = true)} />
           </label>
           <label>Zoom <input type="range" min="0.6" max="2.5" step="0.01" bind:value={cfg.ajuste.zoom} /></label>
           <label>Horizontal <input type="range" min="-60" max="60" step="1" bind:value={cfg.ajuste.ox} /></label>
           <label>Vertical <input type="range" min="-60" max="60" step="1" bind:value={cfg.ajuste.oy} /></label>
         </div>
         <label class="opt"><input type="checkbox" bind:checked={mostrarGuia} /> Mostrar línea guía de la mandíbula (solo en pruebas)</label>
-        <p class="hint">Coloca la línea dorada justo entre los labios: al arrastrarla se abre la boca para ver el corte en directo.</p>
+        <p class="hint">Ajusta altura, ancho y centro de la línea dorada para encajarla justo sobre las comisuras de la boca: al arrastrar se abre en directo.</p>
         <div class="row wrap">
           <button type="button" class="secondary small" onclick={decirTexto}>▶ Probar boca hablando</button>
           <button type="button" class="secondary small" onclick={() => { cfg.foto = null; cfg.variante = 'cartulina'; }}>Quitar foto</button>
