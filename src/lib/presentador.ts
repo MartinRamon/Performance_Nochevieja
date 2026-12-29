@@ -7,11 +7,11 @@
 export const CANTOS: Record<number, readonly [string, string]> = {
   1: ['El Uno', 'El namber wan.'],
   2: ['Dos', 'En dos collons.'],
-  3: ['El Tres', 'El tres, me la minyes del revés.'],
+  3: ['Tres', 'El tres, me la minyes del revés.'],
   4: ['Quatre', 'Chuplam el cul que tinc chocolate.'],
   5: ['El Cinco', 'Por el culo te la hinco.'],
-  6: ['Sis', 'Iniesta!'],
-  7: ['Siete', 'El bicho!'],
+  6: ['El Sis', 'Iniesta!'],
+  7: ['Siete', 'El bicho! SUUU!'],
   8: ['El Ocho', 'Me chupas el chocho'],
   9: ['Nou', "El nou, búfa'm un ou."],
   10: ['Deu', 'Mmmessiiii'],
@@ -20,9 +20,9 @@ export const CANTOS: Record<number, readonly [string, string]> = {
   13: ['Trece', 'Agárramela que me crece'],
   14: ['El Catorce', 'Las que le gustan al pelao.'],
   15: ['El Quince', 'La niña bonita'],
-  16: ['Setze', 'Empalmados que me veis.'],
+  16: ['Dieciséis', 'Empalmados que me veis.'],
   17: ['Dèsset', 'Pim Pam!'],
-  18: ['Díhuit', 'Me comes el chocho!'],
+  18: ['Dieciocho', 'Me comes el chocho!'],
   19: ['El Diecinueve', 'Tu hermana me la mueve.'],
   20: ['Vint', 'El vint, quin desfici per dins!'],
   21: ['Vint-i-u', 'El aigua pel cul!'],
@@ -35,7 +35,7 @@ export const CANTOS: Record<number, readonly [string, string]> = {
   28: ['El Veintiocho', 'Tu pito está pocho!'],
   29: ['Vint-i-nou', "Vint-i-nou, bufa'm un ou!"],
   30: ['Trenta', 'Trenta, qui no caga reventa!'],
-  31: ['Trenta y uno', 'Te la come el Bruno!'],
+  31: ['El Trenta y uno', 'Te la come el Bruno!'],
   32: ['El Trenta-dos', 'Me folle al teu gos!'],
   33: ['Trenta-tres', 'La edat de Cristo!'],
   34: ['Trenta-quatre', 'Marina se folla a uno de esta edat!'],
@@ -68,7 +68,7 @@ export const FRASES_BOLA: Record<number, string> = Object.fromEntries(
 );
 
 export type Disparador =
-  | 'inicio' | 'bola' | 'antesClip' | 'revelado' | 'canto' | 'linea' | 'bingo' | 'falsa' | 'aUna' | 'sequia'
+  | 'inicio' | 'bola' | 'antesClip' | 'revelado' | 'canto' | 'linea' | 'bingo' | 'falsa' | 'aUna' | 'sequia' | 'suelta'
   | 'premios' | 'premioAUna' | 'premioGafe' | 'premioPesado' | 'premioContenido' | 'premiosFin';
 
 /** Variables que puede usar una frase. Una frase que pide una variable ausente no se elige. */
@@ -123,6 +123,20 @@ export const FRASES: Frase[] = [
   { id: 'seq1', on: 'sequia', t: '¿Pero aquí nadie juega o qué?', gesto: 'sorpresa' },
   { id: 'seq2', on: 'sequia', t: 'Veinte bolas y ni una línea. Qué nivel.' },
 
+  // Frases sueltas del grupo: salen entre turnos cada pocas bolas, sin repetirse hasta haber dicho todas.
+  { id: 'sue1', on: 'suelta', t: '¿Sabías que en Barcelona cada 5 minutos atropellan a una persona? Pobrecita eeehhhh.', gesto: 'sorpresa' },
+  { id: 'sue2', on: 'suelta', t: 'El puto José va to fumao.', gesto: 'senala' },
+  { id: 'sue3', on: 'suelta', t: '¿El Pelao ya ha potao o qué?', gesto: 'sorpresa' },
+  { id: 'sue4', on: 'suelta', t: 'Chipi, ¿me das a mí también permiso para follarme a tu hermana?', gesto: 'senala' },
+  { id: 'sue5', on: 'suelta', t: 'No me dejéis coger el coche, que ya sabéis cómo acaba.', gesto: 'sorpresa' },
+  { id: 'sue6', on: 'suelta', t: 'Tomasín, saca las pasillas.', gesto: 'senala' },
+  { id: 'sue7', on: 'suelta', t: '¡Yeeee Fer, deja el móvil! … … Que es broma, que ahora sí que lo tienes que usar.', gesto: 'senala' },
+  { id: 'sue8', on: 'suelta', t: 'Martín, es de ser un crack liarte con la novia de tu hermano mayor.', gesto: 'celebra' },
+  { id: 'sue9', on: 'suelta', t: 'El Lucas no ha venido porque había concierto del Pove en la tres.', gesto: 'habla' },
+  { id: 'sue10', on: 'suelta', t: '¡ANA GUARRA!', gesto: 'celebra' },
+  { id: 'sue11', on: 'suelta', t: 'Tinc el piu com el camp del València… … ¡Mestalla!', gesto: 'celebra' },
+  { id: 'sue12', on: 'suelta', t: 'El Grinch y sus elfos de la navidad en la rotonda de Cerler repartiendo piruletas y lotería de navidad.', gesto: 'habla' },
+
   // Premios: pueden ir a varias personas a la vez («Ana y Luis»), así que evitan concordar con el nombre.
   { id: 'pre1', on: 'premios', t: '¡Que nadie se vaya! Quedan los premios que nadie ha pedido.', gesto: 'senala' },
   { id: 'pre2', on: 'premios', t: 'Se acabó el bingo. Ahora, lo serio: los premios de la noche.', gesto: 'senala' },
@@ -163,7 +177,8 @@ export class Guion {
     const total = pool.reduce((s, f) => s + (f.peso ?? 1), 0);
     let r = this.rng() * total;
     const f = pool.find((x) => (r -= x.peso ?? 1) < 0) ?? pool[pool.length - 1];
-    this.recent.set(on, [...recent, f.id].slice(-Math.min(this.memoria, ok.length - 1)));
+    const mem = on === 'suelta' ? Math.max(0, ok.length - 1) : Math.min(this.memoria, ok.length - 1);
+    this.recent.set(on, [...recent, f.id].slice(-mem));
     return { texto: cap(fill(f.t, v)), gesto: f.gesto ?? 'habla' };
   }
 }

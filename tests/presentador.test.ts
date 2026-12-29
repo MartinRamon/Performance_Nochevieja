@@ -42,6 +42,15 @@ describe('guion del presentador', () => {
     }
   });
 
+  it('no repite ninguna frase suelta hasta haberlas dicho todas', () => {
+    const sueltas = FRASES.filter((f) => f.on === 'suelta');
+    expect(sueltas.length).toBe(12);
+    const g = new Guion(FRASES, rng(11));
+    const dichas = new Set<string>();
+    for (let i = 0; i < sueltas.length; i++) dichas.add(g.elegir('suelta')!.texto);
+    expect(dichas.size).toBe(sueltas.length);
+  });
+
   it('devuelve null si ninguna frase tiene sus variables', () => {
     const g = new Guion(FRASES, rng(1));
     expect(g.elegir('revelado', {})).toBeNull();
