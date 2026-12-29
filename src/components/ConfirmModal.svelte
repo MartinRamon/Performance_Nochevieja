@@ -61,7 +61,7 @@
   }
   .cbox {
     width: min(440px, 95vw);
-    background: linear-gradient(180deg, rgba(38, 16, 68, .96), rgba(20, 8, 38, .98));
+    background: linear-gradient(180deg, rgba(18, 28, 24, .97), rgba(10, 14, 18, .99));
     border-color: var(--border-gold);
   }
   .cbox h3 { color: var(--gold-2); margin-bottom: .4rem; }

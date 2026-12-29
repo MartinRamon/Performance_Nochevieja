@@ -1,36 +1,38 @@
 /* =========================================================
-   TEMA — Gala Art Déco Nocturna.
+   TEMA — Lounge Nocturno & Bar de Deportes (Obsidiana · Esmeralda · Nogal · Latón).
    Todos los componentes comparten estas variables.
    ========================================================= */
 :root {
-  --bg-0: #060312;
-  --bg-1: #0c0521;
-  --bg-2: #1f0838;
-  --bg-3: #390e4c;
-  --surface: rgba(255, 248, 234, 0.065);
-  --surface-strong: rgba(255, 248, 234, 0.13);
-  --surface-elevated: rgba(28, 11, 52, 0.84);
-  --border: rgba(255, 245, 224, 0.15);
-  --border-gold: rgba(247, 201, 72, 0.34);
-  --text: #fff8ea;
-  --text-dim: #cabee0;
-  --gold: #f7c948;
-  --gold-2: #ffe599;
-  --gold-3: #b37d08;
-  --pink: #ff4fa3;
-  --cyan: #3be8ff;
+  --bg-0: #07090d;
+  --bg-1: #0c1015;
+  --bg-2: #101c17;
+  --bg-3: #2a180d;
+  --emerald: #18a062;
+  --emerald-deep: #0b4a2d;
+  --surface: rgba(255, 246, 228, 0.055);
+  --surface-strong: rgba(255, 246, 228, 0.115);
+  --surface-elevated: rgba(15, 20, 24, 0.92);
+  --border: rgba(255, 238, 204, 0.14);
+  --border-gold: rgba(240, 193, 75, 0.38);
+  --text: #fff7e6;
+  --text-dim: #bfb7a8;
+  --gold: #f0c14b;
+  --gold-2: #ffe399;
+  --gold-3: #9e700c;
+  --pink: #e8386d;
+  --cyan: #38d9c0;
   --green: #3ddc84;
   --red: #ff5c6c;
   --font-display: 'Bungee', 'Fredoka Variable', system-ui, sans-serif;
   --font-body: 'Fredoka Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --radius: 20px;
   --radius-sm: 12px;
-  --shadow-glow: 0 0 28px rgba(247, 201, 72, 0.42);
-  --shadow-card: 0 18px 46px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 248, 234, 0.12);
+  --shadow-glow: 0 0 28px rgba(240, 193, 75, 0.36);
+  --shadow-card: 0 18px 46px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 242, 214, 0.1);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.2, 1.35, 0.4, 1);
-  /* bola del bombo */
+  /* bola de billar por defecto */
   --ball-1: #fff6d5;
-  --ball-2: #f7c948;
-  --ball-3: #a8740b;
+  --ball-2: #f0c14b;
+  --ball-3: #9e700c;
 }

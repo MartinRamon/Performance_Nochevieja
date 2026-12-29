@@ -42,7 +42,7 @@
     gap: .65rem;
     padding: .75rem .9rem .75rem 1.05rem;
     border-radius: 14px;
-    background: rgba(24, 10, 44, 0.94);
+    background: rgba(14, 20, 22, 0.95);
     border: 1px solid var(--border);
     box-shadow: 0 12px 34px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .12);
     backdrop-filter: blur(14px);

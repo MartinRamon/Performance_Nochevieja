@@ -38,7 +38,7 @@
 
 <style>
   :global(body:has(.sheet)) { background: #eee; }
-  .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .8rem 1rem; background: #1b0b33; }
+  .toolbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: .8rem 1rem; background: #0e1715; }
   .sheet { width: 210mm; margin: 1rem auto; background: #fff; color: #000; padding: 10mm; }
   .slot { display: flex; gap: 3mm; align-items: center; padding: 1.6mm 0; border-bottom: 1px dashed #aaa; break-inside: avoid; }
   .slot:nth-child(6n) { break-after: page; border-bottom: 0; }
