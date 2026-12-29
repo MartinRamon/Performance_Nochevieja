@@ -355,7 +355,11 @@
             Estabilidad ({cfg.elevenStability.toFixed(2)})
             <input type="range" min="0.15" max="0.85" step="0.05" bind:value={cfg.elevenStability} />
           </label>
-          <p class="hint">Menor estabilidad = más expresiva y festiva; mayor = más constante. Si falla la red, cae sola a la voz del navegador.</p>
+          <label class="slider-one">
+            Velocidad ({cfg.elevenSpeed.toFixed(2)}×)
+            <input type="range" min="0.7" max="1.15" step="0.02" bind:value={cfg.elevenSpeed} />
+          </label>
+          <p class="hint">Por defecto habla más pausado (0.86×). Menor estabilidad = más expresiva; mayor = más constante. Si falla la red, cae sola a la voz del navegador.</p>
 
           <div class="row wrap">
             <button type="button" class="small" disabled={!!precargando || !elevenConfigDe(cfg)} onclick={decirTexto}>▶ Probar frase</button>

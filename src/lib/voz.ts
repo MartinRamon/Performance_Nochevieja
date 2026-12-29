@@ -45,7 +45,7 @@ function reproductorEleven(): HTMLAudioElement {
 
 function decirNavegador(texto: string, o: OpcionesVoz): () => void {
   const pasos = visemas(texto);
-  const rate = o.rate ?? 1.05;
+  const rate = o.rate ?? 0.88;
   let k = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let done = false;

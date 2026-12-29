@@ -18,7 +18,7 @@ export const ESPECIALES: Record<number, Especial> = {
  * Tiempo que la bola se queda en el centro tras salir del tubo (ms). `asomar`: lo que enseña
  * después lo que lleva dentro, ya girada, antes de abrirse.
  */
-export const DURACION = { especial: 3400, conContenido: 1700, sinContenido: 1000, asomar: 1300 };
+export const DURACION = { especial: 3600, conContenido: 2100, sinContenido: 1200, asomar: 1300 };
 
 /** Lo que se ve dentro de la bola antes de reproducir su contenido. */
 export type Dentro = { tipo: 'imagen'; url: string } | { tipo: 'video' | 'vinilo' | 'texto' };

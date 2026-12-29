@@ -7,9 +7,9 @@ import { Guion, type Disparador, type Gesto, type Vars } from './presentador';
 import { elevenConfigDe, type ConfigPresentador } from './presentadorConfig';
 import { decir } from './voz';
 
-const RATE = 1.05;
+const RATE = 0.88;
 /** Tiempo que el bocadillo sigue a la vista cuando el presentador calla. */
-const BOCADILLO_MS = 1800;
+const BOCADILLO_MS = 2200;
 
 export type OpcionesVozEscena = Partial<ConfigPresentador> & { eleven?: ElevenConfig | null };
 

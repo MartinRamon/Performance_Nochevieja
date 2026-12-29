@@ -2,7 +2,7 @@
 // #/presentador y la usa el bombo). La foto va reducida a 512 px en JPEG (≈ 30–80 kB).
 // Si se configura ElevenLabs, la clave queda solo en el localStorage del equipo de la TV.
 import { AJUSTE_FOTO, type AjusteFoto, type Traje, type Variante } from '../components/Presentador.svelte';
-import { isElevenReady, type ElevenConfig, type ElevenModel } from './elevenlabs';
+import { ELEVEN_SPEED_DEFAULT, isElevenReady, type ElevenConfig, type ElevenModel } from './elevenlabs';
 
 export type ProveedorVoz = 'navegador' | 'elevenlabs';
 
@@ -18,6 +18,7 @@ export interface ConfigPresentador {
   elevenVoiceId: string;
   elevenModel: ElevenModel;
   elevenStability: number;
+  elevenSpeed: number;
 }
 
 const KEY = 'bingo:presentador';
@@ -33,6 +34,7 @@ export const CONFIG_INICIAL: ConfigPresentador = {
   elevenVoiceId: '',
   elevenModel: 'eleven_flash_v2_5',
   elevenStability: 0.45,
+  elevenSpeed: ELEVEN_SPEED_DEFAULT,
 };
 
 export function elevenConfigDe(c: Partial<ConfigPresentador> | null | undefined): ElevenConfig | null {
@@ -42,6 +44,7 @@ export function elevenConfigDe(c: Partial<ConfigPresentador> | null | undefined)
     voiceId: c.elevenVoiceId ?? '',
     model: c.elevenModel === 'eleven_multilingual_v2' ? 'eleven_multilingual_v2' : 'eleven_flash_v2_5',
     stability: typeof c.elevenStability === 'number' && Number.isFinite(c.elevenStability) ? c.elevenStability : 0.45,
+    speed: typeof c.elevenSpeed === 'number' && Number.isFinite(c.elevenSpeed) ? c.elevenSpeed : ELEVEN_SPEED_DEFAULT,
   };
   return isElevenReady(candidate) ? candidate : null;
 }
@@ -64,6 +67,9 @@ export function cargarConfig(): ConfigPresentador {
       elevenStability: typeof c.elevenStability === 'number' && Number.isFinite(c.elevenStability)
         ? Math.max(0, Math.min(1, c.elevenStability))
         : 0.45,
+      elevenSpeed: typeof c.elevenSpeed === 'number' && Number.isFinite(c.elevenSpeed)
+        ? Math.max(0.7, Math.min(1.15, c.elevenSpeed))
+        : ELEVEN_SPEED_DEFAULT,
     };
   } catch {
     return { ...CONFIG_INICIAL };
