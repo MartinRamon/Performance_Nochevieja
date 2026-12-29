@@ -14,15 +14,15 @@
   let confirmReset = $state(false);
 
   const balls = $derived(items.filter((i) => i.status === 'approved' && i.ball_number != null));
-  const ANIM = 2; // s de animación de extracción
+  const ANIM = 2.7; // s de saque de billar y salida de bola
   const perBall = (i: Item) => {
     const s = event.settings;
     const show = i.kind === 'image' ? s.imageSeconds : i.kind === 'text' ? s.textSeconds
       : i.clip_start != null && i.clip_end != null ? i.clip_end - i.clip_start : Math.min(i.duration_s ?? s.maxClipSeconds, s.maxClipSeconds);
-    return show + s.revealSeconds + s.countdownSeconds + ANIM + DURACION.asomar / 1000;
+    return show + s.revealSeconds + ANIM + DURACION.asomar / 1000;
   };
   const canciones = $derived(balls.filter((i) => i.deezer_id != null).length);
-  const numberOnly = $derived(event.settings.countdownSeconds + ANIM + event.settings.numberSeconds);
+  const numberOnly = $derived(ANIM + event.settings.numberSeconds);
   const total = $derived(balls.reduce((a, i) => a + perBall(i), 0) + (TOTAL_BALLS - balls.length) * numberOnly);
 
   async function clearCache() {

@@ -526,13 +526,13 @@
     .shout-btns button { font-size: 1.15rem; padding: .52em; }
   }
 
-  .modal { position: fixed; inset: 0; z-index: 25; background: rgba(5, 2, 18, .82); backdrop-filter: blur(6px); display: grid; place-items: center; padding: 1rem; }
-  .box { width: min(440px, 96vw); background: #1b0b33; }
+  .modal { position: fixed; inset: 0; z-index: 25; background: rgba(5, 8, 12, .84); backdrop-filter: blur(6px); display: grid; place-items: center; padding: 1rem; }
+  .box { width: min(440px, 96vw); background: #10171a; }
   .sheet-wrap { align-items: end; padding: 0; }
   .sheet {
     width: min(560px, 100vw); max-height: 85dvh; overflow: auto;
     border-radius: 24px 24px 0 0; padding-bottom: calc(1.3rem + env(safe-area-inset-bottom));
-    background: linear-gradient(180deg, rgba(36, 14, 66, .98), rgba(16, 6, 32, .99));
+    background: linear-gradient(180deg, rgba(18, 30, 25, .98), rgba(9, 13, 16, .99));
     border-color: var(--border-gold); border-bottom: 0;
   }
   .recent-row { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: .9rem; }
@@ -559,7 +559,7 @@
 
   .shout {
     position: fixed; inset: 0; z-index: 30; border-radius: 0; display: grid; place-content: center; justify-items: center; gap: .9rem; text-align: center;
-    background: radial-gradient(circle, #5e1576, #0a0420); color: var(--gold); box-shadow: none; padding: 1.5rem;
+    background: radial-gradient(circle, #144d33, #070b0f); color: var(--gold); box-shadow: none; padding: 1.5rem;
   }
   .shout:hover, .shout:active { transform: none; filter: none; }
   .shout .what { font-family: var(--font-display); font-size: min(18vw, 7rem); text-shadow: 0 0 40px rgba(247, 201, 72, .8); animation: throb .8s ease-in-out infinite alternate; }

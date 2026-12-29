@@ -406,11 +406,11 @@
   .lab { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(320px, 460px); gap: 1.5rem; align-items: start; padding: 1rem; }
   .escenario {
     position: sticky; top: 1rem; height: min(82vh, 760px); border-radius: 18px; overflow: hidden;
-    background: radial-gradient(ellipse at 60% 30%, #3b1a63, #12062a 70%);
+    background: radial-gradient(ellipse at 60% 30%, #123b28, #080b10 72%);
   }
   .tablas {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 30px; border-top: 2px solid #f7c948;
-    background: radial-gradient(circle at 50% 4px, #fff6b0 0 2.5px, rgba(255, 214, 90, .5) 3.5px, transparent 7px) 0 0 / 26px 30px repeat-x, linear-gradient(#9c1546, #5a0d2c);
+    position: absolute; left: 0; right: 0; bottom: 0; height: 30px; border-top: 2px solid #f0c14b;
+    background: radial-gradient(circle at 50% 4px, #fff6b0 0 2.5px, rgba(255, 214, 90, .5) 3.5px, transparent 7px) 0 0 / 28px 30px repeat-x, linear-gradient(#6b2f14, #3d1808);
   }
   .bola { position: absolute; right: 16%; top: 14%; }
   .fila { position: absolute; right: 14px; bottom: 26px; display: flex; gap: 6px; align-items: flex-end; z-index: 1; }

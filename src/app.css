@@ -8,10 +8,10 @@ body {
   font-family: var(--font-body);
   color: var(--text);
   background:
-    radial-gradient(1100px 680px at 14% -8%, rgba(124, 34, 148, .55), transparent 62%),
-    radial-gradient(880px 600px at 92% 108%, rgba(164, 24, 92, .42), transparent 62%),
-    radial-gradient(640px 420px at 52% 0%, rgba(247, 201, 72, .08), transparent 65%),
-    linear-gradient(162deg, var(--bg-0), var(--bg-1) 42%, var(--bg-2));
+    radial-gradient(1150px 700px at 12% -6%, rgba(18, 118, 72, .38), transparent 62%),
+    radial-gradient(900px 620px at 94% 106%, rgba(138, 66, 22, .34), transparent 62%),
+    radial-gradient(640px 420px at 52% 0%, rgba(240, 193, 75, .09), transparent 65%),
+    linear-gradient(162deg, var(--bg-0), var(--bg-1) 46%, var(--bg-2));
   background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;

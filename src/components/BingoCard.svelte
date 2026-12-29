@@ -78,25 +78,25 @@
 
 <style>
   .card {
-    background: linear-gradient(180deg, #fffcf5, #fff0c7); color: #2a1236; border-radius: 16px; padding: .55rem;
-    box-shadow: 0 14px 36px rgba(0, 0, 0, .5), 0 0 0 3px var(--gold), inset 0 1px 0 #fff;
+    background: linear-gradient(180deg, #fffdf6, #f5ebd1); color: #16221c; border-radius: 16px; padding: .55rem;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .55), 0 0 0 3px var(--gold), inset 0 1px 0 #fff;
   }
   header { display: flex; gap: .5rem; align-items: center; padding: .12rem .35rem .48rem; }
-  .title { flex: 1; font-family: var(--font-display); font-size: .95rem; color: #7a1f5c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .series { font-size: .75rem; color: #7a1f5c; opacity: .8; flex: none; }
-  .num { font-family: var(--font-display); color: #fff; background: linear-gradient(135deg, #8e2269, #631348); border-radius: 999px; padding: .12em .72em; font-size: .88rem; flex: none; }
+  .title { flex: 1; font-family: var(--font-display); font-size: .95rem; color: #0e5435; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .series { font-size: .75rem; color: #0e5435; opacity: .82; flex: none; }
+  .num { font-family: var(--font-display); color: #fff; background: linear-gradient(135deg, #136e45, #0a3f27); border-radius: 999px; padding: .12em .72em; font-size: .88rem; flex: none; }
   .grid { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: 3px; }
   .cell {
     all: unset; position: relative; aspect-ratio: 1 / 1.02; display: grid; place-items: center; text-align: center;
-    background: #fff; border: 2px solid #e6c56a; border-radius: 10px; overflow: hidden;
-    font-family: var(--font-display); font-size: clamp(1.15rem, 6vw, 2rem); line-height: 1; color: #2a1236;
+    background: #fff; border: 2px solid #d9b85c; border-radius: 10px; overflow: hidden;
+    font-family: var(--font-display); font-size: clamp(1.15rem, 6vw, 2rem); line-height: 1; color: #16221c;
     touch-action: manipulation; -webkit-tap-highlight-color: transparent;
     transition: transform .1s var(--ease-out), border-color .18s, background .18s, box-shadow .18s;
   }
   .cell.empty {
     border-color: transparent;
-    background: repeating-linear-gradient(45deg, #7a1f5c 0 6px, #8f2d6e 6px 12px);
-    opacity: .9;
+    background: repeating-linear-gradient(45deg, #0d5434 0 6px, #126942 6px 12px);
+    opacity: .92;
   }
   .cell:not(:disabled):not(.empty) { cursor: pointer; }
   .cell:not(:disabled):focus-visible { outline: 3px solid var(--cyan); outline-offset: -2px; z-index: 2; }

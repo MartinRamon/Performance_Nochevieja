@@ -5,6 +5,7 @@
   import Ball from '../components/Ball.svelte';
   import Personaje from '../components/Personaje.svelte';
   import { totemDef } from '../lib/totems';
+  import barFondo from '../assets/bar-fondo.jpg';
 
   let slug = $state('');
   let savedCards = $state<{ slug: string; number: number; totem: string | null }[]>([]);
@@ -26,6 +27,8 @@
   });
 </script>
 
+<div class="home-bg" aria-hidden="true"><img src={barFondo} alt="" decoding="async" /></div>
+
 <main class="container narrow home">
   <div class="hero">
     <div class="trio" aria-hidden="true">
@@ -33,7 +36,7 @@
       <span class="b b2"><Ball number={31} size={116} /></span>
       <span class="b b3"><Ball number={27} size={84} /></span>
     </div>
-    <span class="eyebrow">Gala interactiva · {TOTAL_BALLS} bolas</span>
+    <span class="eyebrow">Bingo Pub · {TOTAL_BALLS} bolas</span>
     <h1>Bingo de Nochevieja</h1>
     <p class="lead">Sube fotos, vídeos, canciones o frases del año. Cada recuerdo se esconde en una bola del bombo: suena en la pantalla grande y toda la sala intenta adivinar qué es.</p>
   </div>
@@ -75,7 +78,16 @@
 </main>
 
 <style>
-  .home { text-align: center; display: grid; gap: 1.15rem; padding-top: 2.2rem; }
+  .home-bg { position: fixed; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+  .home-bg img {
+    width: 100%; height: 100%; object-fit: cover; object-position: center 44%;
+    filter: brightness(.3) contrast(1.06) saturate(1.05); transform: scale(1.03);
+  }
+  .home-bg::after {
+    content: ''; position: absolute; inset: 0;
+    background: radial-gradient(ellipse 70% 60% at 50% 35%, rgba(16, 28, 23, .3), rgba(7, 9, 13, .88) 78%);
+  }
+  .home { position: relative; z-index: 1; text-align: center; display: grid; gap: 1.15rem; padding-top: 2.2rem; }
   .hero { display: grid; justify-items: center; gap: .65rem; }
   .trio { display: flex; align-items: flex-end; justify-content: center; gap: .25rem; margin-bottom: .35rem; }
   .b { display: inline-flex; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, .45)); }

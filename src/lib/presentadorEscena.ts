@@ -17,6 +17,7 @@ export class Escena {
   private cortar: (() => void) | null = null;
   private prioridad = 0;
   private bocadillo: ReturnType<typeof setTimeout> | undefined;
+  private esperas = new Set<() => void>();
 
   constructor(
     readonly actor: Actor,
@@ -25,13 +26,21 @@ export class Escena {
     readonly guion = new Guion(),
   ) {}
 
+  private avisarSilencio() {
+    if (!this.esperas.size) return;
+    const cbs = [...this.esperas];
+    this.esperas.clear();
+    for (const cb of cbs) cb();
+  }
+
   /**
-   * Dice una frase del guion. Una frase no corta a otra de más prioridad (celebraciones > avisos > bolas).
-   * `numero` y `nombre`: a dónde señalar al decir el número de la bola o el nombre de la persona.
+   * Dice una frase del guion. Mientras ya está hablando, solo una frase de prioridad
+   * ESTRICTAMENTE superior (celebraciones > avisos > bolas) la interrumpe: así nunca se
+   * atropella ni corta un chiste a mitad por otro comentario de la misma prioridad.
    */
   frase(on: Disparador, v: Vars = {}, o: { prioridad?: number; numero?: Punto; nombre?: Punto } = {}): string | null {
     const prioridad = o.prioridad ?? 1;
-    if (prioridad < this.prioridad) return null;
+    if (this.hablando && prioridad <= this.prioridad) return null;
     const r = this.guion.elegir(on, v);
     if (!r) return null;
     this.decir(r.texto, r.gesto, { prioridad, numero: o.numero, nombre: v.nombre && o.nombre ? { texto: v.nombre, punto: o.nombre } : undefined });
@@ -40,34 +49,50 @@ export class Escena {
 
   /** Dice un texto libre. */
   decir(texto: string, gesto: Gesto = 'habla', o: { prioridad?: number; numero?: Punto; nombre?: { texto: string; punto?: Punto } } = {}) {
-    this.cortar?.();
+    const prev = this.cortar;
+    this.cortar = null;
+    prev?.();
     clearTimeout(this.bocadillo);
     this.prioridad = o.prioridad ?? 1;
     this.onDice(texto);
     this.actor.hablar(texto, { gesto, rate: RATE, numero: o.numero, nombre: o.nombre });
     const op = this.opciones();
-    this.cortar = decir(texto, {
+    const cancel = decir(texto, {
       voz: op.voz,
       eleven: op.eleven ?? elevenConfigDe(op),
       mudo: op.mudo,
       rate: RATE,
       onVisema: (b) => (this.actor.boca = b),
       onFin: () => {
+        if (this.cortar !== cancel) return;
         this.cortar = null;
         this.prioridad = 0;
         this.actor.finHabla();
+        this.avisarSilencio();
         this.bocadillo = setTimeout(() => { if (!this.cortar) this.onDice(null); }, BOCADILLO_MS);
       },
     });
+    this.cortar = cancel;
   }
 
   get hablando() { return !!this.cortar; }
 
+  /** Ejecuta `cb` en cuanto termine la frase actual (o al momento si ya está callado). */
+  cuandoCalle(cb: () => void): () => void {
+    if (!this.hablando) { cb(); return () => {}; }
+    this.esperas.add(cb);
+    return () => { this.esperas.delete(cb); };
+  }
+
   /** Calla (p. ej., antes de un vídeo o audio: el contenido manda). */
   callar() {
-    this.cortar?.();
+    const prev = this.cortar;
+    this.cortar = null;
+    this.prioridad = 0;
+    prev?.();
     clearTimeout(this.bocadillo);
     this.onDice(null);
+    this.avisarSilencio();
   }
 
   destruir() { this.callar(); }
