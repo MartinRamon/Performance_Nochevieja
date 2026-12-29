@@ -17,13 +17,16 @@ describe('elevenlabs', () => {
     expect(isElevenReady(null)).toBe(false);
   });
 
-  it('normaliza la clave de caché por voz, modelo y texto sin distinguir mayúsculas', () => {
-    expect(cacheKeyEleven('v1', 'eleven_flash_v2_5', '  ¡El 15!  ')).toBe('tts:el:v1:eleven_flash_v2_5:¡el 15!');
+  it('normaliza la clave de caché por voz, modelo, velocidad y texto sin distinguir mayúsculas', () => {
+    expect(cacheKeyEleven('v1', 'eleven_flash_v2_5', '  ¡El 15!  ')).toBe('tts:el:v1:eleven_flash_v2_5:86:¡el 15!');
     expect(cacheKeyEleven('v1', 'eleven_flash_v2_5', '¡El 15! La niña bonita.')).toBe(
       cacheKeyEleven('v1', 'eleven_flash_v2_5', '¡El 15! la niña bonita.'),
     );
     expect(cacheKeyEleven('v1', 'eleven_multilingual_v2', '¡El 15!')).not.toBe(
       cacheKeyEleven('v1', 'eleven_flash_v2_5', '¡El 15!'),
+    );
+    expect(cacheKeyEleven('v1', 'eleven_flash_v2_5', '¡El 15!', 0.8)).not.toBe(
+      cacheKeyEleven('v1', 'eleven_flash_v2_5', '¡El 15!', 1.0),
     );
   });
 

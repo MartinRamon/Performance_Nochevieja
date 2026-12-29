@@ -32,6 +32,11 @@ describe('mesa de billar física', () => {
       expect(salio).toBeLessThan(1350);
       expect(b.vista().some((p) => p.n === n)).toBe(false);
       expect(b.extrayendo).toBe(null);
+      // Tras salir, se activa el retorno magnético y en ~700 ms queda el triángulo recolocado.
+      expect(b.rebobinando).toBe(true);
+      avanza(b, 750);
+      expect(b.rebobinando).toBe(false);
+      expect(b.estadoTaco().blanca.x).toBeLessThan(-180);
       expect(b.vista().every((p) => Math.abs(p.x) <= MESA_X && Math.abs(p.y) <= MESA_Y)).toBe(true);
     }
     expect(b.cuantas).toBe(TOTAL_BALLS - 4);

@@ -394,13 +394,13 @@
     return Math.max(40, Math.floor(Math.min(140, dosFilas ? slot * 1.8 : slot * 0.85, byH)));
   });
   const filaH = $derived(fila.length ? Math.round(44 + pjW * 1.38 * (dosFilas ? 1.45 : 1)) : 0);
-  // Mesa de billar horizontal (560 × 340): aprovecha el ancho del escenario dejando aire para rótulos y grada.
-  const drumW = $derived(Math.round(Math.max(320, Math.min(680, (stageW || 1200) * 0.56, ((stageH || 800) - filaH) * 0.74))));
+  // Mesa de billar amplia (680 × 420): protagonismo real y espacio abierto para ver entrar la bola.
+  const drumW = $derived(Math.round(Math.max(420, Math.min(900, (stageW || 1200) * 0.7, ((stageH || 800) - filaH) * 1.12))));
   /** En la portada, algo menor para que quepan el título y el botón. */
-  const bomboW = $derived(phase === 'ready' ? Math.round(drumW * 0.8) : drumW);
+  const bomboW = $derived(phase === 'ready' ? Math.round(drumW * 0.74) : drumW);
   /** La bola ya ha salido y está en el centro (extracción y, si no tiene contenido, su revelado). */
   const fuera = $derived((phase === 'extract' && !saliendo) || (phase === 'reveal' && !current));
-  const ballSize = $derived(Math.round(Math.min(280, ((stageH || 800) - filaH) * 0.34, drumW * 0.48)));
+  const ballSize = $derived(Math.round(Math.min(280, ((stageH || 800) - filaH) * 0.34, drumW * 0.38)));
   const history = $derived(drawn.slice().reverse().slice(0, 3));
   const aUnaList = $derived(fila.filter((t) => t.status.mood === 'cerca'));
   const aUna = $derived(aUnaList.length);
@@ -918,12 +918,12 @@
     {:else if phase === 'ready' || phase === 'countdown' || (phase === 'extract' && currentBall != null) || (phase === 'reveal' && !current && currentBall != null)}
       <div class="center">
         {#if phase === 'ready'}<h1 class="big">{event?.name}</h1>{/if}
-        <div class="zona-bombo punto-bola" class:atras={fuera} style="width:{bomboW}px; height:{Math.round(bomboW * 340 / 560)}px; --cy:50%">
+        <div class="zona-bombo punto-bola" class:atras={fuera} style="width:{bomboW}px; height:{Math.round(bomboW * 420 / 680)}px; --cy:50%">
           <div class="cuerpo-bombo">
             <BomboFisico numeros={enBombo} modo={phase === 'ready' ? 'reposo' : 'mezcla'} size={bomboW}
-              extraer={phase === 'extract' && saliendo ? currentBall : null} pausado={paused || fuera} onSale={emerger} />
+              extraer={phase === 'extract' && saliendo ? currentBall : null} pausado={paused} quieto={fuera} onSale={emerger} />
           </div>
-          {#if phase === 'countdown'}<div class="cuenta" style="font-size:{Math.round(bomboW * 0.34)}px">{#key count}<div class="count">{count}</div>{/key}</div>{/if}
+          {#if phase === 'countdown'}<div class="cuenta" style="font-size:{Math.round(bomboW * 0.28)}px">{#key count}<div class="count">{count}</div>{/key}</div>{/if}
           {#if fuera && currentBall != null}
             <div class="sale" style="width:{ballSize}px; height:{ballSize}px">
               <Salida number={currentBall} {entrada} especial={ESPECIALES[currentBall] ?? null} desde={boca} size={ballSize} {dentro} {asoma} />

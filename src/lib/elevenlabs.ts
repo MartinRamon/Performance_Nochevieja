@@ -12,6 +12,8 @@ export interface ElevenConfig {
   voiceId: string;
   model: ElevenModel;
   stability: number;
+  /** Velocidad nativa de habla en ElevenLabs (0.7–1.2; por defecto 0.86, más pausada). */
+  speed?: number;
 }
 
 export interface ElevenVoice {
@@ -22,10 +24,12 @@ export interface ElevenVoice {
 
 const API_BASE = 'https://api.elevenlabs.io/v1';
 const CACHE_PREFIX = 'tts:el:';
+export const ELEVEN_SPEED_DEFAULT = 0.86;
 
-export function cacheKeyEleven(voiceId: string, model: ElevenModel, text: string): string {
+export function cacheKeyEleven(voiceId: string, model: ElevenModel, text: string, speed = ELEVEN_SPEED_DEFAULT): string {
   const norm = text.trim().replace(/\s+/g, ' ').toLowerCase();
-  return `${CACHE_PREFIX}${voiceId}:${model}:${norm}`;
+  const sp = Math.round(speed * 100);
+  return `${CACHE_PREFIX}${voiceId}:${model}:${sp}:${norm}`;
 }
 
 export function isElevenReady(cfg: Partial<ElevenConfig> | null | undefined): cfg is ElevenConfig {
@@ -58,7 +62,8 @@ export async function sintetizarEleven(
   cfg: ElevenConfig,
   opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; useCache?: boolean } = {},
 ): Promise<Blob> {
-  const key = cacheKeyEleven(cfg.voiceId.trim(), cfg.model, text);
+  const speed = Math.max(0.7, Math.min(1.2, cfg.speed ?? ELEVEN_SPEED_DEFAULT));
+  const key = cacheKeyEleven(cfg.voiceId.trim(), cfg.model, text, speed);
   const useCache = opts.useCache !== false;
   if (useCache) {
     try {
@@ -83,6 +88,7 @@ export async function sintetizarEleven(
         stability: Math.max(0, Math.min(1, cfg.stability)),
         similarity_boost: 0.8,
         style: 0.35,
+        speed,
         use_speaker_boost: true,
       },
     }),
