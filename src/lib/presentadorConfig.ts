@@ -58,11 +58,18 @@ export function cargarConfig(): ConfigPresentador {
     const recorte = c.ajuste?.recorte === 'silueta' || c.ajuste?.recorte === 'ovalo'
       ? c.ajuste.recorte
       : (esFotoConAlfa(foto) ? 'silueta' : 'ovalo');
+    const ajusteRaw = c.ajuste ?? {};
+    const anchoBoca = typeof ajusteRaw.anchoBoca === 'number' && Number.isFinite(ajusteRaw.anchoBoca)
+      ? Math.max(0.16, Math.min(1, ajusteRaw.anchoBoca))
+      : AJUSTE_FOTO.anchoBoca;
+    const bocaX = typeof ajusteRaw.bocaX === 'number' && Number.isFinite(ajusteRaw.bocaX)
+      ? Math.max(-45, Math.min(45, ajusteRaw.bocaX))
+      : AJUSTE_FOTO.bocaX;
     return {
       variante: c.variante === 'foto' && !!foto ? 'foto' : 'cartulina',
       traje: c.traje === 'esmoquin' ? 'esmoquin' : 'lentejuelas',
       foto,
-      ajuste: { ...AJUSTE_FOTO, ...(c.ajuste ?? {}), recorte },
+      ajuste: { ...AJUSTE_FOTO, ...ajusteRaw, recorte, anchoBoca, bocaX },
       voz: typeof c.voz === 'string' ? c.voz : null,
       mudo: !!c.mudo,
       proveedor: c.proveedor === 'elevenlabs' ? 'elevenlabs' : 'navegador',
