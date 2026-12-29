@@ -9,7 +9,7 @@
   import { LiveHost, type LivePhase, type LiveStatus, type SalaEvent } from '../lib/live';
   import { href, route } from '../lib/router.svelte';
   import Presentador from '../components/Presentador.svelte';
-  import { APODOS, debeDecirSuelta, esperaSueltaMs, varsBola, type Disparador, type Vars } from '../lib/presentador';
+  import { APODOS, debeDecirSuelta, esperaSueltaMs, siguienteInicio, varsBola, type Disparador, type Vars } from '../lib/presentador';
   import { vocesEs } from '../lib/voz';
   import { DURACION, ESPECIALES, dentroDe, duracionSalida, siguienteEntrada, type Entrada } from '../lib/extraccion';
   import { Actor, type Punto } from '../lib/actuacion';
@@ -452,8 +452,17 @@
     if (g.index === 0 && conPresentador) {
       phase = 'countdown';
       actor.entrar();
-      presentar('inicio');
-      esperarVoz(nextBall, 4200);
+      const keyInicio = 'bingo:presentador:ultimoInicio';
+      let ultimo: string | null = null;
+      try { ultimo = localStorage.getItem(keyInicio); } catch { /* sin almacenamiento */ }
+      const intro = siguienteInicio(ultimo);
+      if (intro) {
+        try { localStorage.setItem(keyInicio, intro.id); } catch { /* cuota llena */ }
+        escena.decir(intro.t, intro.gesto ?? 'celebra', { prioridad: 1 });
+      } else {
+        presentar('inicio');
+      }
+      esperarVoz(nextBall, 50_000);
       return;
     }
     nextBall();
@@ -760,7 +769,7 @@
     limpiarEsperaVoz();
     if (paused) togglePause();
     if (phase === 'ready') begin();
-    else if (phase === 'countdown') { clearTimer(); extract(); }
+    else if (phase === 'countdown') { clearTimer(); if (g?.index === 0) escena.callar(); extract(); }
     else if (phase === 'extract') { if (saliendo) emerger(currentBall!, null); else { clearTimer(); if (current) play(); else showNumberOnly(); } }
     else if (phase === 'play') reveal();
     else if (phase === 'reveal') { clearTimer(); nextBall(); }

@@ -85,8 +85,19 @@ export interface Frase {
 export type Gesto = 'habla' | 'senala' | 'celebra' | 'sorpresa';
 
 export const FRASES: Frase[] = [
-  { id: 'ini1', on: 'inicio', t: '¡Buenas noches, familia! Cartones en mano, que empezamos.', gesto: 'celebra' },
-  { id: 'ini2', on: 'inicio', t: 'Bienvenidos al bingo de Nochevieja. Esto no es la tele, pero casi.', gesto: 'senala' },
+  // Discursos de presentación (~30 s) sobre la amistad con guiños del grupo: se alternan entre partidas.
+  {
+    id: 'ini1',
+    on: 'inicio',
+    t: '¡Buenas noches, familia! Antes de romper el triángulo, brindemos por la amistad de verdad. No es postureo: es cerrar otra Nochevieja juntos bajo el neón del Asunto, entre tercios de Fontana, la cassalla del Tomás y el trombón del Pauer. Es aguantar al José to fumao, vigilar si el Pelao ya ha potao, y dejarle a Fer el móvil solo para el cartón. Reírnos de Cerler o de no coger el coche, sabiendo que siempre estamos ahí. ¡Cartones arriba, que empieza el bingo!',
+    gesto: 'celebra',
+  },
+  {
+    id: 'ini2',
+    on: 'inicio',
+    t: '¡Segunda vuelta, pandilla! ¿Sabéis cuál es el verdadero sentido de la amistad? Que tras tantos años rajando de los árbitros, entre hierba, vape y partidas al Spelunky… seguimos eligiéndonos para despedir el año juntos. Aquí caben la barba del Pep, las pasillas de Tomasín, Felipe, Martín y hasta Lucas cuando no hay concierto del Pove en la tres. Nos damos caña —Chipi, Marina, Ana, Maic y Bruno, va por todos—, pero brindamos como nadie. ¡A por la revancha!',
+    gesto: 'senala',
+  },
 
   { id: 'bCantado', on: 'bola', t: '{cantado}', peso: 10, gesto: 'senala' },
   { id: 'bApodo1', on: 'bola', t: '¡El {n}! {apodo}.', peso: 4, gesto: 'senala' },
@@ -186,6 +197,18 @@ export class Guion {
 /** Frase de bola con su canto personalizado (si existe) y su apodo. */
 export function varsBola(n: number, apodos: Record<number, string> = APODOS, cantados: Record<number, string> = FRASES_BOLA): Vars {
   return { n, apodo: apodos[n], cantado: apodos === APODOS ? cantados[n] : undefined };
+}
+
+/**
+ * Devuelve el discurso de presentación correspondiente a la partida actual:
+ * empieza siempre por `ini1` en la primera partida y alterna a `ini2` en la segunda (y así sucesivamente).
+ */
+export function siguienteInicio(ultimoId: string | null = null, frases: Frase[] = FRASES): Frase | null {
+  const inicios = frases.filter((f) => f.on === 'inicio');
+  if (!inicios.length) return null;
+  if (!ultimoId) return inicios[0];
+  const idx = inicios.findIndex((f) => f.id === ultimoId);
+  return inicios[idx >= 0 ? (idx + 1) % inicios.length : 0];
 }
 
 /** Número de frases extra del grupo disponibles en el guion. */

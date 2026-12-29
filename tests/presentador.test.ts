@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TOTAL_BALLS, checkCard, generateCards } from '../src/lib/cards';
-import { APODOS, FRASES, FRASES_BOLA, Guion, TOTAL_SUELTAS, debeDecirSuelta, duracion, esperaSueltaMs, varsBola, visemaPorVolumen, visemas } from '../src/lib/presentador';
+import { APODOS, FRASES, FRASES_BOLA, Guion, TOTAL_SUELTAS, debeDecirSuelta, duracion, esperaSueltaMs, siguienteInicio, varsBola, visemaPorVolumen, visemas } from '../src/lib/presentador';
 import { seededRng, shuffle } from '../src/lib/rng';
 
 /** Generador pseudoaleatorio fijo (mulberry32) para pruebas reproducibles. */
@@ -60,6 +60,20 @@ describe('guion del presentador', () => {
 
   it('cada frase usa solo variables conocidas', () => {
     for (const f of FRASES) expect(f.t.replace(/\{(n|apodo|cantado|quien|nombre|k)\}/g, '')).not.toMatch(/\{|\}/);
+  });
+
+  it('dispone de 2 discursos de presentación de ~30 s que alternan entre partidas', () => {
+    const inicios = FRASES.filter((f) => f.on === 'inicio');
+    expect(inicios.map((f) => f.id)).toEqual(['ini1', 'ini2']);
+    for (const f of inicios) {
+      const seg = duracion(visemas(f.t)) / 0.88 / 1000;
+      expect(seg).toBeGreaterThanOrEqual(25);
+      expect(seg).toBeLessThanOrEqual(38);
+    }
+    expect(siguienteInicio(null)?.id).toBe('ini1');
+    expect(siguienteInicio('ini1')?.id).toBe('ini2');
+    expect(siguienteInicio('ini2')?.id).toBe('ini1');
+    expect(siguienteInicio('desconocido')?.id).toBe('ini1');
   });
 });
 
