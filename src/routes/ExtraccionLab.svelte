@@ -35,8 +35,8 @@
   let alto = $state(0);
   let timers: ReturnType<typeof setTimeout>[] = [];
 
-  const W = $derived(Math.round(Math.max(300, Math.min(620, (ancho || 700) * 0.72, (alto || 700) * 0.85))));
-  const ballSize = $derived(Math.round(Math.min(260, W * 0.45)));
+  const W = $derived(Math.round(Math.max(360, Math.min(820, (ancho || 800) * 0.88, (alto || 700) * 1.1))));
+  const ballSize = $derived(Math.round(Math.min(260, W * 0.36)));
   /** Bolas sobre la mesa: las que quedan más la que está saliendo por la tronera. */
   const enBombo = $derived(extraer != null ? [...quedan, extraer] : quedan);
 
@@ -69,8 +69,8 @@
 <div class="lab">
   <section class="escenario" bind:clientWidth={ancho} bind:clientHeight={alto}>
     <FondoBar />
-    <div class="zona" class:atras={fuera != null} style="width:{W}px; height:{Math.round(W * 340 / 560)}px; --cy:50%">
-      <div class="cuerpo"><BomboFisico numeros={enBombo} {modo} size={W} {extraer} onSale={sale} /></div>
+    <div class="zona" class:atras={fuera != null} style="width:{W}px; height:{Math.round(W * 420 / 680)}px; --cy:50%">
+      <div class="cuerpo"><BomboFisico numeros={enBombo} {modo} size={W} {extraer} quieto={fuera != null} onSale={sale} /></div>
       {#if fuera != null}
         {#key fuera + entrada}
           <div class="sale" style="width:{ballSize}px; height:{ballSize}px">
